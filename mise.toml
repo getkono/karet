@@ -2,9 +2,9 @@
 
 # Tools are managed by mise so `mise install` provisions everything the
 # hooks and tasks below need. The Rust toolchains themselves are provided by
-# rustup and pinned to exact versions in-repo: stable in rust-toolchain.toml
-# (which rustup applies to every cargo call) and the rustfmt-only nightly in
-# rust-nightly.txt (read below, and by hk.pkl and CI, so it has one home).
+# rustup and float on the latest releases: stable via rust-toolchain.toml
+# (which rustup applies to every cargo call) and, for rustfmt only, `nightly`
+# (the format tasks below run `cargo +nightly`; hk.pkl and CI go through them).
 [tools]
 hk = "latest"                  # git hooks manager (reads hk.pkl)
 pkl = "latest"                 # config language hk.pkl is written in
@@ -14,12 +14,12 @@ pkl = "latest"                 # config language hk.pkl is written in
 "cargo:cargo-mutants" = "latest"   # opt-in mutation testing (see `mise run mutants`)
 
 [tasks.format]
-description = "Format code with rustfmt (pinned nightly: rustfmt.toml uses unstable import opts)"
-run = 'cargo "+$(cat {{config_root}}/rust-nightly.txt)" fmt --all'
+description = "Format code with nightly rustfmt (rustfmt.toml uses unstable import opts)"
+run = "cargo +nightly fmt --all"
 
 [tasks.format-check]
-description = "Check formatting without writing (same pinned nightly as `format`)"
-run = 'cargo "+$(cat {{config_root}}/rust-nightly.txt)" fmt --all -- --check'
+description = "Check formatting without writing (same nightly as `format`)"
+run = "cargo +nightly fmt --all -- --check"
 
 [tasks.lint]
 description = "Lint with clippy (deny warnings)"
@@ -427,6 +427,41 @@ run = [
   "cargo llvm-cov --workspace --all-features --failure-mode all --lcov --output-path lcov.info",
   "cargo llvm-cov report --failure-mode all --summary-only",
 ]
+
+# The workspace `rust-version` is a promise to downstream users of the
+# published crates, and nothing else builds on that release:
+# rust-toolchain.toml floats on the latest stable. This checks the publishable
+# crates (every workspace member without `publish = false`, read from
+# `cargo metadata`) on the MSRV, read from their `rust-version`, so moving the
+# MSRV is that one edit. `cargo +MSRV` beats rust-toolchain.toml. It checks
+# twice: against the committed Cargo.lock (`--locked`, so the dev lock stays
+# installable on the MSRV), and against a fresh resolution the way a
+# downstream user gets one (resolver 3 prefers dependency versions whose
+# rust-version the MSRV meets). The fresh lock lives in a temporary copy of
+# the lockfile and the committed one is put back on exit. Not in `verify`: it
+# installs a second stable release. Needs the MSRV toolchain installed
+# (`rustup toolchain install <rust-version> --profile minimal`).
+[tasks.msrv]
+description = "Check the published crates build on the MSRV (rust-version), locked and freshly resolved"
+run = '''
+set -eu
+meta=$(cargo metadata --no-deps --format-version 1)
+args=$(printf '%s' "$meta" | jq -r '[.packages[] | select(.publish == null) | "-p", .name] | join(" ")')
+msrv=$(printf '%s' "$meta" | jq -r '[.packages[] | select(.publish == null) | .rust_version] | unique | if length == 1 then .[0] else error("published crates must share one rust-version, found \(.)") end')
+if [ -z "$args" ] || [ "$msrv" = null ]; then
+  echo "::error::no published crate with a rust-version" >&2
+  exit 1
+fi
+echo "MSRV $msrv; checking: $args"
+# shellcheck disable=SC2086 # args is a word-split -p list.
+cargo "+$msrv" check $args --all-targets --all-features --locked
+backup=$(mktemp)
+cp Cargo.lock "$backup"
+trap 'cp "$backup" Cargo.lock; rm -f "$backup"' EXIT
+cargo +stable generate-lockfile
+# shellcheck disable=SC2086
+cargo "+$msrv" check $args --all-targets --all-features
+'''
 
 [tasks.verify]
 description = "Run the exact quality gate shared by pre-push and CI"

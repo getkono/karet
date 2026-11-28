@@ -255,8 +255,8 @@ coupling in its public API. See [its README](crates/blameline/README.md).
 
 **Prerequisites**
 
-- [Rust (rustup)](https://rustup.rs) — the stable toolchain is pinned in
-  `rust-toolchain.toml`, the rustfmt-only nightly in `rust-nightly.txt`
+- [Rust (rustup)](https://rustup.rs) — the latest stable (`rust-toolchain.toml`
+  names the `stable` channel), plus `nightly` with `rustfmt` for formatting
 - A C compiler — tree-sitter grammars compile vendored C
 - [mise](https://mise.jdx.dev) — task runner and tool manager
 - [hk](https://hk.jdx.dev), [pkl](https://pkl-lang.org), and
@@ -280,11 +280,12 @@ one in [Install](#install) — fetches a released binary and needs no checkout a
 | Command | Description |
 | --- | --- |
 | `mise run test` | `cargo test --workspace --all-features` |
-| `mise run format` / `format-check` | rustfmt on the pinned nightly |
+| `mise run format` / `format-check` | rustfmt on the latest nightly |
 | `mise run lint` / `lint-fix` | Clippy, denying warnings |
 | `mise run file-lines` | Enforce the 800-code-line ceiling per `.rs` file |
 | `mise run build-lean` | Build the app and `karet-fileview` across feature subsets, and test the app with no default features |
 | `mise run feature-subsets` | Test the grammar-less, single-grammar and headless configurations (run by CI after `verify`) |
+| `mise run msrv` | Check the published crates on the MSRV, against `Cargo.lock` and a fresh MSRV-aware resolution (run by CI) |
 | `mise run coverage` | Generate `lcov.info` and print the summary |
 | `mise run verify` | **The merge gate** — the whole chain below, in order |
 | `mise run install` | `cargo install --path crates/karet --locked` — this checkout onto your path |
@@ -315,7 +316,8 @@ commit-msg validates [Conventional Commits](https://www.conventionalcommits.org)
 plus a grammar feature-subset `cargo check`, and uploads `lcov.info`. Pull requests
 stacked on another feature branch are covered too.
 
-**MSRV** is Rust 1.92 (the workspace `rust-version`).
+**MSRV** is Rust 1.92 (the workspace `rust-version`); CI's `msrv` job checks the
+published crates build on it.
 
 ## Versioning and releases
 

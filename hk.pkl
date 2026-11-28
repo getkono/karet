@@ -26,8 +26,8 @@ hooks {
             }
             ["cargo-fmt"] {
                 glob = "**/*.rs"
-                // Delegates to mise so the pinned nightly (rust-nightly.txt) stays in
-                // one place; rustfmt.toml enables unstable import options.
+                // Delegates to mise so the nightly invocation stays in one
+                // place; rustfmt.toml enables unstable import options.
                 fix = "mise run format"
             }
             ["cargo-clippy"] {
