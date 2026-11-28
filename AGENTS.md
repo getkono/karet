@@ -129,7 +129,7 @@ mise run verify
 `verify` = `file-lines` (800 code-line ceiling per `.rs`, via `xtask` + tokei) →
 `publish-closure` (publishable crates only depend on versioned, publishable
 workspace crates) → `publish-ready` (builds `.crate` archives against release-time
-dep sources) → `format-check` (**nightly** rustfmt, pinned in `rust-nightly.txt` —
+dep sources) → `format-check` (**nightly** rustfmt, `cargo +nightly fmt` —
 plain `cargo fmt` uses the wrong toolchain) → `lint` (`cargo clippy --workspace
 --all-targets --all-features -- -D warnings`) → `test` (`cargo test --workspace
 --all-features`) → `build-lean` (app/fileview builds across feature subsets, plus
