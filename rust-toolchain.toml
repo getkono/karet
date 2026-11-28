@@ -1,15 +1,18 @@
-# Source of truth for the stable toolchain, everywhere: rustup reads this file
-# automatically on every `cargo`/`rustup` invocation (local shells, git hooks, CI),
-# so the channel is pinned to an exact version rather than a floating `stable`.
+# Source of truth for the development toolchain, everywhere: rustup reads this
+# file automatically on every `cargo`/`rustup` invocation (local shells, git
+# hooks, CI). The channel floats on the latest stable release, so there is
+# nothing to bump: Rust releases are backwards compatible, and anything a new
+# one breaks (usually a new clippy lint) is fixed in the tree when it lands.
 #
 # CI installs it with a bare `rustup toolchain install` (which resolves this file)
 # rather than a toolchain action, so there is no second copy to keep in sync.
 #
-# rustfmt needs a nightly (rustfmt.toml enables unstable import options); that
-# second toolchain is pinned in `rust-nightly.txt`.
+# rustfmt needs a nightly (rustfmt.toml enables unstable import options); the
+# format tasks run it as `cargo +nightly`, the latest nightly, which floats too.
 #
-# Bumping: change `channel` here, run `mise run lint && mise run test`, and keep it
-# at or above the `rust-version` MSRV in the root Cargo.toml.
+# The `rust-version` MSRV in the root Cargo.toml is a separate floor, not this
+# file: `mise run msrv` (the CI `msrv` job) checks the published crates build
+# there, so moving the MSRV is an edit to `rust-version` alone.
 [toolchain]
-channel = "1.96.0"
+channel = "stable"
 components = ["rustfmt", "clippy", "rust-analyzer", "llvm-tools-preview"]

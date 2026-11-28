@@ -137,7 +137,7 @@ with the same per-language `formatter` choice and the same `formatOnSaveTimeout`
 bound.
 
 karet's own repository is such a project: its merge gate runs the nightly `rustfmt`
-pinned in `rust-nightly.txt`, while rust-analyzer runs the `rustfmt` on `PATH`. Its
+(`cargo +nightly fmt`), while rust-analyzer runs the `rustfmt` on `PATH`. Its
 tracked `.karet/setting.jsonc` therefore carries:
 
 ```jsonc

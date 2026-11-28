@@ -40,15 +40,15 @@ jobs:
         with:
           version: 2026.7.4
           install: false
-      # Both toolchains are pinned in-repo, so CI and local dev compile with the
-      # exact same rustc. Formatting runs on the nightly pinned in rust-nightly.txt
-      # (rustfmt.toml uses unstable import options for merge resilience); build,
-      # clippy and tests run on the stable toolchain pinned in rust-toolchain.toml,
-      # which the bare `rustup toolchain install` resolves (along with its
-      # components) and which rustup then applies to every unprefixed cargo call.
-      - name: Install pinned toolchains
+      # Both toolchains float on their latest releases, as they do locally.
+      # Formatting runs on `nightly` (rustfmt.toml uses unstable import options
+      # for merge resilience); build, clippy and tests run on the stable
+      # toolchain rust-toolchain.toml names, which the bare `rustup toolchain
+      # install` resolves (along with its components) and which rustup then
+      # applies to every unprefixed cargo call.
+      - name: Install toolchains
         run: |
-          rustup toolchain install --profile minimal --component rustfmt "$(cat rust-nightly.txt)"
+          rustup toolchain install --profile minimal --component rustfmt nightly
           rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
@@ -67,3 +67,32 @@ jobs:
         with:
           name: coverage-report
           path: lcov.info
+
+  # The published crates promise their `rust-version` to downstream users, and
+  # no other job builds on it. `mise run msrv` reads the MSRV and the published
+  # crates from `cargo metadata` and checks them on it, against Cargo.lock and
+  # against a fresh MSRV-aware resolution.
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+        with:
+          version: 2026.7.4
+          install: false
+      # The stable toolchain (rust-toolchain.toml) resolves the fresh lockfile;
+      # the MSRV toolchain checks against it.
+      - name: Install toolchains
+        id: msrv
+        run: |
+          rustup toolchain install --profile minimal
+          msrv=$(cargo metadata --no-deps --format-version 1 | jq -r '[.packages[] | select(.publish == null) | .rust_version] | unique | .[0]')
+          rustup toolchain install --profile minimal "$msrv"
+          echo "version=$msrv" >> "$GITHUB_OUTPUT"
+      # rust-cache keys on the default toolchain's rustc, not the MSRV's.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-${{ steps.msrv.outputs.version }}
+      - name: Check on the MSRV
+        run: mise run msrv
