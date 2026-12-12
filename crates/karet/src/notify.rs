@@ -4,7 +4,9 @@
 //! notification with the [`Instant`] it arrived so it can auto-expire transient ones
 //! while keeping persistent errors until the user dismisses them. Expiry is pure with
 //! respect to an injected "now", so the event loop can drive it from a timer and the
-//! logic stays unit-testable.
+//! logic stays unit-testable. The same clock gives each card its age and time left
+//! for the toast's footer, and [`NotificationCenter::next_wake`] schedules the
+//! repaints that keep that text ticking without input.
 //!
 //! Identical untagged notifications stack: a repeat folds into the card already
 //! showing it, adding to that card's count instead of filling the stack with
@@ -17,6 +19,7 @@ use std::time::Instant;
 use karet_core::Notification;
 use karet_core::NotificationId;
 use karet_widgets::ToastCard;
+use karet_widgets::duration;
 
 /// A live notification, how many identical occurrences it stands for, and the
 /// instants its age and its expiry run from.
@@ -228,19 +231,52 @@ impl NotificationCenter {
             .collect()
     }
 
-    /// The soonest instant at which [`expire`](Self::expire) would remove something,
-    /// expressed as a delay from `now`. `None` when nothing is pending (the event
-    /// loop then parks on its other sources rather than ticking).
-    pub(crate) fn next_deadline(&self, now: Instant) -> Option<Duration> {
-        self.active
+    /// How long until something the cards show must change without input,
+    /// expressed as a delay from `now`: the sooner of the exact next expiry
+    /// ([`expire`](Self::expire) removing a card) and the next change to a shown
+    /// card's age or countdown text. `None` with no cards, so the event loop parks
+    /// on its other sources rather than ticking.
+    ///
+    /// Only the newest [`Self::MAX_ACTIVE`] cards count for text, since the rest
+    /// are hidden behind "+N more". Text changes snap up to one shared
+    /// one-second tick, anchored at the newest card's age, so however many cards
+    /// tick the loop wakes at most once a second for them; a lone card wakes
+    /// every second for its first minute, then every minute, then every hour.
+    pub(crate) fn next_wake(&self, now: Instant) -> Option<Duration> {
+        let expiry = self.active.iter().filter_map(|a| a.remaining(now)).min();
+        let text = self
+            .active
             .iter()
-            .filter_map(|a| {
-                a.note
-                    .timeout
-                    .map(|t| t.saturating_sub(now.duration_since(a.last)))
+            .rev()
+            .take(Self::MAX_ACTIVE)
+            .map(|a| {
+                let age = duration::age_changes_in(now.saturating_duration_since(a.since));
+                a.remaining(now)
+                    .map(duration::remaining_changes_in)
+                    .map_or(age, |left| left.min(age))
             })
-            .min()
+            .min();
+        let anchor = self.active.last().map(|a| a.since);
+        let text = text
+            .zip(anchor)
+            .map(|(change, anchor)| on_tick(now, change, anchor));
+        expiry.into_iter().chain(text).min()
     }
+}
+
+/// The shared tick text changes snap to.
+const TICK: Duration = Duration::from_secs(1);
+
+/// The delay from `now` to the first [`TICK`] counted from `anchor` that falls
+/// at or after `now + change`.
+fn on_tick(now: Instant, change: Duration, anchor: Instant) -> Duration {
+    let due = now.saturating_duration_since(anchor).saturating_add(change);
+    // Past `u32::MAX` ticks (over a century) there is no tick left to snap to.
+    let snapped = u32::try_from(due.as_nanos().div_ceil(TICK.as_nanos()))
+        .ok()
+        .and_then(|ticks| TICK.checked_mul(ticks))
+        .unwrap_or(due);
+    snapped.saturating_sub(now.saturating_duration_since(anchor))
 }
 
 #[cfg(test)]
@@ -386,7 +422,10 @@ mod tests {
         c.push(note(None, three), start);
         let repeat = start + Duration::from_secs(2);
         c.push(note(None, three), repeat);
-        assert_eq!(c.next_deadline(repeat), three);
+        assert_eq!(
+            c.cards(repeat).first().and_then(|card| card.remaining),
+            three
+        );
         // Past the first occurrence's deadline, the card lives on.
         assert!(!c.expire(start + Duration::from_secs(4)));
         assert_eq!(stack(&c), vec![("t".to_string(), 2)]);
@@ -610,14 +649,117 @@ mod tests {
         }
     }
 
+    const fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    const fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// Every instant the event loop wakes for the notifications from `from` up to
+    /// and including `until`, as offsets from `from`, with no input arriving.
+    fn wakes(c: &NotificationCenter, from: Instant, until: Instant) -> Vec<Duration> {
+        let mut at = from;
+        let mut out = Vec::new();
+        while let Some(wait) = c.next_wake(at) {
+            assert!(!wait.is_zero(), "a zero wake at {:?}", at - from);
+            at += wait;
+            if at > until {
+                break;
+            }
+            out.push(at - from);
+        }
+        out
+    }
+
     #[test]
-    fn next_deadline_is_soonest_and_none_when_idle() {
+    fn no_cards_no_wake() {
         let mut c = NotificationCenter::default();
         let now = Instant::now();
-        assert_eq!(c.next_deadline(now), None);
-        c.push(note(None, Some(Duration::from_secs(5))), now);
-        c.push(note(None, Some(Duration::from_secs(2))), now);
-        c.push(note(None, None), now);
-        assert_eq!(c.next_deadline(now), Some(Duration::from_secs(2)));
+        assert_eq!(c.next_wake(now), None);
+        let id = c.push(titled("a"), now);
+        assert!(c.next_wake(now).is_some());
+        c.dismiss(id);
+        assert_eq!(c.next_wake(now), None);
+    }
+
+    #[test]
+    fn a_lone_card_wakes_by_the_second_then_minute_then_hour() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        c.push(titled("a"), start);
+        for (at, wait) in [
+            (Duration::ZERO, secs(1)),
+            (ms(300), ms(700)),
+            (ms(30_200), ms(800)),
+            (secs(90), secs(30)),
+            (secs(2 * 3_600), secs(3_600)),
+        ] {
+            assert_eq!(c.next_wake(start + at), Some(wait), "{at:?}");
+        }
+        assert_eq!(wakes(&c, start, start + secs(60)).len(), 60);
+        assert_eq!(wakes(&c, start + secs(60), start + secs(3_600)).len(), 59);
+        assert_eq!(
+            wakes(&c, start + secs(3_600), start + secs(7_200)),
+            vec![secs(3_600)]
+        );
+    }
+
+    #[test]
+    fn a_countdown_wakes_when_its_text_changes_and_exactly_at_expiry() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        c.push(note(None, Some(secs(3))), start);
+        // `closes in 3s` reads `2s` once two seconds are left.
+        assert_eq!(c.next_wake(start + ms(300)), Some(ms(700)));
+        // A persistent card off the countdown's second boundaries anchors the
+        // shared tick; the expiry still lands exactly.
+        c.push(titled("b"), start + ms(500));
+        assert_eq!(c.next_wake(start + ms(2_800)), Some(ms(200)));
+        assert!(!c.expire(start + secs(3) - Duration::from_nanos(1)));
+        assert!(c.expire(start + secs(3)));
+    }
+
+    #[test]
+    fn several_cards_share_one_tick() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        for i in 0..NotificationCenter::MAX_ACTIVE {
+            let offset = ms(200 * u64::try_from(i).unwrap_or_default());
+            c.push(titled(&i.to_string()), start + offset);
+        }
+        let newest = start + ms(800);
+        let ticks = wakes(&c, newest, newest + secs(60));
+        // Unsnapped, five cards a fifth of a second apart would wake five times
+        // a second.
+        assert_eq!(ticks.len(), 60);
+        assert!(ticks.windows(2).all(|pair| pair[1] - pair[0] == secs(1)));
+    }
+
+    #[test]
+    fn cards_hidden_behind_more_never_wake_the_loop() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        let hidden = c.push(titled("hidden"), start);
+        for i in 0..4 {
+            c.push(titled(&i.to_string()), start + secs(60));
+        }
+        c.push(titled("newest"), start + secs(2 * 3_600 - 150));
+        assert!(!drawn(&c, hidden));
+        // The hidden card's age would turn `2h ago` in a tenth of a second; the
+        // shown cards next change when the newest turns `3m ago`.
+        let now = start + secs(2 * 3_600) - ms(100);
+        assert_eq!(c.next_wake(now), Some(secs(30) + ms(100)));
+    }
+
+    #[test]
+    fn the_soonest_expiry_wakes_the_loop() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        c.push(note(None, Some(secs(5))), start);
+        c.push(note(None, Some(secs(2))), start);
+        c.push(note(None, None), start);
+        assert_eq!(c.next_wake(start + ms(1_900)), Some(ms(100)));
     }
 }

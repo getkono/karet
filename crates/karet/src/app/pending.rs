@@ -14,13 +14,13 @@ use crate::pending::Pending;
 use crate::tab::TabKind;
 
 impl App {
-    /// The soonest the event loop should wake for time-based UI: notification expiry,
-    /// save-spinner animation, graphical-caret blink, delayed loading states, or an
-    /// expiring hover reveal.
+    /// The soonest the event loop should wake for time-based UI: notification expiry
+    /// or a notification's ticking age or countdown, save-spinner animation,
+    /// graphical-caret blink, delayed loading states, or an expiring hover reveal.
     /// `None` when the loop can park on its event sources alone.
     pub(super) fn next_wake(&self) -> Option<Duration> {
         let now = Instant::now();
-        let notif = self.notifications.next_deadline(now);
+        let notif = self.notifications.next_wake(now);
         let spinner = (!self.pending_saves.is_empty()).then_some(Spinner::FRAME_INTERVAL);
         let auto_save = self
             .auto_save_pending
