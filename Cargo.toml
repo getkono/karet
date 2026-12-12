@@ -224,12 +224,15 @@ quick-xml     = "0.38.4"
 # Language intelligence
 lsp-types = "0.97.0"
 # Version control
-# `status` pulls gix-status + dirwalk (untracked) + index + blob-diff; `sha1` is the
-# (mandatory, not-implied) hash backend; `max-performance-safe` is pure-Rust (no C
-# toolchain). We trim the heavy default `extras` (archive/credentials/mailmap/…).
+# `status` pulls gix-status + dirwalk (untracked) + index + blob-diff; `sha1` and
+# `sha256` are the (mandatory, not-implied) hash backends — without `sha256` gix
+# refuses to open a repository made with `git init --object-format=sha256`, failing
+# config load before any operation runs. Both are pure Rust (`sha1-checked`, `sha2`).
+# `max-performance-safe` is pure-Rust (no C toolchain). We trim the heavy default
+# `extras` (archive/credentials/mailmap/…).
 # NOTE: the `blameline` crate enables gix's `blame` feature; feature unification means
 # the workspace build compiles gix's blame module even though it's not listed here.
-gix = { version = "0.85.0", default-features = false, features = ["status", "max-performance-safe", "sha1", "revision"] }
+gix = { version = "0.85.0", default-features = false, features = ["status", "max-performance-safe", "sha1", "sha256", "revision"] }
 # SSH commit-signature parsing (karet-vcs `signature` feature): decode an SSHSIG
 # armored blob to recover the signer's public key + SHA256 fingerprint. Pure-Rust
 # (RustCrypto), no C deps — we trim the optional cipher/curve features we don't use.

@@ -61,6 +61,27 @@ pub(crate) fn scratch_dir(name: &str) -> Result<TestRepo, VcsError> {
 pub(crate) fn init(name: &str) -> Result<TestRepo, VcsError> {
     let repo = scratch_dir(name)?;
     git(&repo.0, &["init", "-q", "-b", "main"])?;
+    configure(repo)
+}
+
+/// [`init`], but with Git's SHA-256 object format, or `None` when the installed
+/// `git` cannot create one (it predates `--object-format`, Git 2.29). Only that
+/// refusal skips: every later fixture step still fails the test.
+pub(crate) fn init_sha256(name: &str) -> Result<Option<TestRepo>, VcsError> {
+    let repo = scratch_dir(name)?;
+    if git(
+        &repo.0,
+        &["init", "-q", "-b", "main", "--object-format=sha256"],
+    )
+    .is_err()
+    {
+        return Ok(None);
+    }
+    configure(repo).map(Some)
+}
+
+/// The local identity, signing, and hooks settings every fixture repository gets.
+fn configure(repo: TestRepo) -> Result<TestRepo, VcsError> {
     git(&repo.0, &["config", "user.email", "test@example.com"])?;
     git(&repo.0, &["config", "user.name", "karet test"])?;
     git(&repo.0, &["config", "commit.gpgsign", "false"])?;

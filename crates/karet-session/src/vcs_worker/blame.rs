@@ -169,4 +169,104 @@ mod tests {
         let mapped = map_attribution(&["x"], &["a", "x", "x"], &[]);
         assert_eq!(mapped, vec![BlameAttribution::Uncommitted]);
     }
+
+    /// Run `git` in `root` isolated from the developer's configuration, with a
+    /// fixed identity and no signing; `Err` on a failed launch or exit.
+    fn git(root: &Path, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+        let status = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "user.name=karet test",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(root)
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("git {args:?} failed: {status}").into())
+        }
+    }
+
+    /// A blame job dispatched through the worker in a SHA-256 repository answers
+    /// with the commit's 64-digit id rather than a failure notification, and a
+    /// line-changes job marks an edited line against the `HEAD` blob.
+    #[test]
+    fn blame_and_line_change_jobs_work_in_a_sha256_repository()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let root = std::fs::canonicalize(dir.path())?;
+        // Skip only when `git` is missing or predates SHA-256 repositories.
+        if git(&root, &["init", "-q", "--object-format=sha256"]).is_err() {
+            return Ok(());
+        }
+        std::fs::write(root.join("a.txt"), "one\ntwo\n")?;
+        git(&root, &["add", "a.txt"])?;
+        git(&root, &["commit", "-q", "-m", "first"])?;
+        let hub = crate::cancellation::CancellationHub::default();
+        let (tx, mut rx) = crate::event_tx::EventTx::channel();
+        run(
+            &Some(root.clone()),
+            &tx,
+            &mut BlameCache::new(),
+            &mut None,
+            VcsJob::Blame {
+                id: RequestId(1),
+                doc: DocumentId(1),
+                version: 1,
+                path: root.join("a.txt"),
+                text: "one\ntwo\n".to_string(),
+                line: 1,
+                cancel: hub.register(RequestId(1)),
+            },
+        );
+        let events: Vec<(Option<RequestId>, Event)> =
+            std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let hash = events.iter().find_map(|(_, event)| match event {
+            Event::BlameResult {
+                attribution: Some(BlameAttribution::Commit(commit)),
+                ..
+            } => Some(commit.hash.clone()),
+            _ => None,
+        });
+        assert!(
+            hash.is_some_and(|hash| hash.len() == 64),
+            "a blame result naming a SHA-256 commit: {events:?}"
+        );
+
+        // Gutter markers read the same `HEAD` blob; a read failure there would
+        // silently mark nothing, so an edited line must be marked.
+        run(
+            &Some(root.clone()),
+            &tx,
+            &mut BlameCache::new(),
+            &mut None,
+            VcsJob::LineChanges {
+                id: RequestId(2),
+                doc: DocumentId(1),
+                version: 2,
+                path: root.join("a.txt"),
+                text: "one\nTWO\n".to_string(),
+                cancel: hub.register(RequestId(2)),
+            },
+        );
+        let events: Vec<(Option<RequestId>, Event)> =
+            std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(
+            events.iter().any(|(_, event)| matches!(
+                event,
+                Event::LineChanges { markers, .. } if !markers.is_empty()
+            )),
+            "the edited line is marked: {events:?}"
+        );
+        Ok(())
+    }
 }
