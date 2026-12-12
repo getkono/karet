@@ -68,6 +68,7 @@ pub use file_tree::FileTreeState;
 pub use file_tree::PendingEdit;
 pub use glyph::UiIcon;
 pub use notify::Corner;
+pub use notify::ToastCard;
 pub use notify::ToastSlot;
 pub use notify::Toasts;
 pub use pane::DropZone;

@@ -70,6 +70,7 @@ use karet_widgets::Corner;
 use karet_widgets::FileTree;
 use karet_widgets::Spinner;
 use karet_widgets::SplitAxis;
+use karet_widgets::ToastCard;
 use karet_widgets::Toasts;
 use karet_widgets::UiIcon;
 use language_servers::*;
