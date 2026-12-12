@@ -605,12 +605,7 @@ pub(super) fn draw_toasts(
     if app.notifications.is_empty() {
         return;
     }
-    let cards: Vec<ToastCard> = app
-        .notifications
-        .active()
-        .into_iter()
-        .map(ToastCard::single)
-        .collect();
+    let cards = app.notifications.cards();
     let toasts = Toasts {
         cards: &cards,
         theme,
