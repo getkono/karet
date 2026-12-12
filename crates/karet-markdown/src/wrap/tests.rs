@@ -593,6 +593,64 @@ fn a_zero_width_wrap_still_projects_without_panicking() {
     let _ = doc.source_line_for_wrapped(usize::MAX);
 }
 
+/// A table whose rows each wrap to many grid lines, then a closing paragraph.
+const TALL_TABLE: &str = "# Title\n\n| A | B |\n| --- | --- |\n\
+    | 1 | alpha bravo charlie delta echo foxtrot golf hotel |\n\
+    | 2 | india juliett kilo lima mike november oscar papa |\n\nLAST LINE\n";
+
+#[test]
+fn following_the_source_keeps_every_row_of_a_line_that_wraps_to_many() {
+    let doc = wrapped(TALL_TABLE, 24);
+    let last = TALL_TABLE.lines().count() - 1;
+    // The plain round trip loses rows inside the table, which is what snapped a
+    // scrolled preview back.
+    assert!(
+        (0..doc.lines.len())
+            .any(|row| doc.wrapped_line_for_source(doc.source_line_for_wrapped(row)) != row),
+        "the fixture must wrap a source line to several rows"
+    );
+    for row in 0..doc.lines.len() {
+        let source = doc.source_line_for_wrapped(row).min(last);
+        assert_eq!(doc.follow_source(row, source, last), row, "row {row}");
+    }
+}
+
+#[test]
+fn following_a_different_source_line_moves_to_its_projection() {
+    let doc = wrapped(TALL_TABLE, 24);
+    let last = TALL_TABLE.lines().count() - 1;
+    let title_row = doc.wrapped_line_for_source(0);
+    assert_eq!(
+        doc.follow_source(doc.lines.len() - 1, 0, last),
+        title_row,
+        "the last row is not on the title"
+    );
+    assert_eq!(
+        doc.follow_source(0, last, last),
+        doc.wrapped_line_for_source(last)
+    );
+}
+
+#[test]
+fn following_the_source_past_its_last_line_keeps_the_trailing_rows() {
+    // One source line wrapped to many rows: every row past the first projects beyond
+    // the source's only line, which a caller clamps back onto it.
+    let doc = wrapped("lorem ipsum dolor sit amet consectetur adipiscing\n", 8);
+    assert!(doc.lines.len() > 2);
+    for row in 0..doc.lines.len() {
+        assert_eq!(doc.follow_source(row, 0, 0), row, "row {row}");
+    }
+}
+
+#[test]
+fn following_the_source_clamps_a_row_past_the_end() {
+    let doc = wrapped(TALL_TABLE, 24);
+    let last = TALL_TABLE.lines().count() - 1;
+    let end = doc.lines.len() - 1;
+    assert_eq!(doc.follow_source(9_999, last, last), end);
+    assert_eq!(wrapped("", 24).follow_source(5, 0, 0), 0);
+}
+
 /// Every span of the wrapped document, in order.
 fn spans(source: &str, width: u16) -> Vec<TextSpan> {
     wrap(&parse::parse(source), width)
