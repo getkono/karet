@@ -785,6 +785,59 @@ fn the_wheel_over_a_preview_scrolls_through_a_tall_table_to_the_last_line() {
 }
 
 #[test]
+fn an_edit_keeps_a_preview_scrolled_inside_a_tall_table_row_on_its_row() {
+    let mut app = tall_table_preview();
+    let rect = app.last_frame.markdown_preview_rect();
+    // Wheel until the preview sits below the first row of a source line it wraps.
+    let mut inside = None;
+    for _ in 0..60 {
+        wheel(&mut app, rect.x, rect.y, true);
+        let _ = screen(&mut app, 80, 24);
+        let Some(preview) = app.tabs[app.active].markdown_preview.as_ref() else {
+            break;
+        };
+        let row = usize::from(preview.scroll);
+        let wrapped = &preview.wrapped;
+        if row > wrapped.wrapped_line_for_source(wrapped.source_line_for_wrapped(row)) {
+            inside = Some((preview.scroll, preview.rendered));
+            break;
+        }
+    }
+    let Some((scrolled, rendered)) = inside else {
+        panic!("the wheel never stopped inside a wrapped table row");
+    };
+
+    // Append past the table, so the edit moves no row above it but forces a re-wrap.
+    if let TabKind::Code { buffer, .. } = &mut app.tabs[app.active].kind {
+        let end = u32::try_from(buffer.line_count().saturating_sub(1)).unwrap_or(u32::MAX);
+        let change = karet_core::Change::new(
+            buffer.version(),
+            vec![karet_core::TextEdit {
+                range: karet_core::Range {
+                    start: karet_core::LineCol::new(end, 0),
+                    end: karet_core::LineCol::new(end, 0),
+                },
+                new_text: "appended\n".to_string(),
+            }],
+        );
+        let _ = std::sync::Arc::make_mut(buffer).apply_simple(&change);
+    }
+    let _ = screen(&mut app, 80, 24);
+
+    let preview = app.tabs[app.active].markdown_preview.as_ref();
+    assert_ne!(
+        preview.and_then(|preview| preview.rendered),
+        rendered,
+        "the edit should have re-wrapped the preview"
+    );
+    assert_eq!(
+        preview_scroll(&app),
+        scrolled,
+        "the re-wrap snapped the preview to the first row of its source line"
+    );
+}
+
+#[test]
 fn dragging_the_preview_thumb_into_a_tall_table_does_not_snap_back() {
     let mut app = tall_table_preview();
     let hit = app
