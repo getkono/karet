@@ -519,4 +519,83 @@ mod tests {
         assert!(!supersedes(&node_job("a"), &query_job("lens:api")));
         assert!(!supersedes(&query_job("lens:api"), &node_job("a")));
     }
+
+    /// The kind `path` resolves to in the worker's index, so a test can prove the node it
+    /// asks about exists and is the kind it means, not an unknown path answered empty.
+    fn kind_of(worker: &Worker, path: &str) -> Option<karet_seam::NodeKind> {
+        let index = worker.index.as_ref()?;
+        let id = index.resolve(&path.parse::<SeamPath>().ok()?)?;
+        index.node(id).map(|node| node.kind)
+    }
+
+    #[test]
+    fn selecting_a_type_or_a_module_never_builds_the_call_graph() {
+        if karet_treesitter::languages::RUST.is_none() {
+            return;
+        }
+        let Ok(dir) = tempfile::tempdir() else {
+            return;
+        };
+        let src = dir.path().join("src");
+        let written = std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"calls\"\nversion = \"0.1.0\"\n",
+        )
+        .and_then(|()| std::fs::create_dir_all(&src))
+        .and_then(|()| {
+            std::fs::write(
+                src.join("lib.rs"),
+                "pub fn top() { leaf(); }\nfn leaf() {}\npub struct Shape;\n\
+                 pub mod geometry {\n    pub struct Point;\n}\n",
+            )
+        });
+        assert!(written.is_ok(), "{written:?}");
+        let (events, mut rx) = EventTx::channel();
+        let mut worker = Worker::default();
+        worker.execute(
+            SeamJob::Index {
+                id: RequestId(1),
+                root: dir.path().to_path_buf(),
+                options: IndexOptions::default(),
+                mode: SeamSync::Forced,
+            },
+            &events,
+        );
+        assert!(worker.index.is_some(), "the package must index");
+        assert_eq!(
+            kind_of(&worker, "calls::Shape"),
+            Some(karet_seam::NodeKind::Type)
+        );
+        assert_eq!(
+            kind_of(&worker, "calls::geometry"),
+            Some(karet_seam::NodeKind::Module)
+        );
+
+        for path in ["calls::Shape", "calls::geometry"] {
+            worker.execute(node_job(path), &events);
+            assert!(
+                worker.calls.is_none(),
+                "selecting {path} built the call graph"
+            );
+        }
+        // Each request was still answered, with the detail of the node it asked about.
+        let mut answered = Vec::new();
+        while let Ok((_, event)) = rx.try_recv() {
+            if let Event::SeamNodeDetail { node, .. } = event {
+                answered.push(node);
+            }
+        }
+        assert_eq!(answered, ["calls::Shape", "calls::geometry"]);
+
+        // The control: a function does need the graph, so the guard is what kept it unbuilt.
+        assert_eq!(
+            kind_of(&worker, "calls::top"),
+            Some(karet_seam::NodeKind::Function)
+        );
+        worker.execute(node_job("calls::top"), &events);
+        assert!(
+            worker.calls.is_some(),
+            "a function's detail builds the graph"
+        );
+    }
 }
