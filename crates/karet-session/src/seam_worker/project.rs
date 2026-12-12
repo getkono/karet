@@ -480,4 +480,49 @@ mod tests {
         assert!(metrics_of(&graph, type_node).is_none());
         Ok(())
     }
+
+    #[test]
+    fn a_callee_the_configuration_leaves_out_is_not_listed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        if karet_treesitter::languages::RUST.is_none() {
+            return Ok(());
+        }
+        let dir = tempfile::tempdir()?;
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"k\"\nversion = \"0.1.0\"\n",
+        )?;
+        std::fs::create_dir_all(dir.path().join("src"))?;
+        std::fs::write(
+            dir.path().join("src/lib.rs"),
+            "pub fn top() { helper(); kept(); }\nfn kept() {}\n#[cfg(test)]\nfn helper() {}\n",
+        )?;
+        let mut index =
+            karet_seam::index_workspace(dir.path(), karet_seam::IndexOptions::default())?;
+        karet_seam::config::apply(&mut index, &Configuration::unconfigured());
+        let helper = index.resolve(&"k::helper".parse()?).ok_or("no helper")?;
+        assert_eq!(
+            index.node(helper).map(|node| node.membership),
+            Some(karet_seam::ConfigMembership::Inactive),
+            "the default configuration leaves the cfg(test) helper out"
+        );
+        let top = index.resolve(&"k::top".parse()?).ok_or("no top")?;
+        // The call itself resolves to the helper; only the row is withheld.
+        assert!(
+            index
+                .edges()
+                .from(top)
+                .any(|edge| edge.kind == karet_seam::EdgeKind::Calls
+                    && edge.to.resolved() == Some(helper)),
+            "the call to the helper must resolve, or this test proves nothing"
+        );
+
+        let outgoing: Vec<Option<String>> = edges_of(&index, None, top)
+            .into_iter()
+            .filter(|edge| edge.kind == "calls" && edge.outgoing)
+            .map(|edge| edge.target)
+            .collect();
+        assert_eq!(outgoing, [Some("k::kept".to_owned())]);
+        Ok(())
+    }
 }
