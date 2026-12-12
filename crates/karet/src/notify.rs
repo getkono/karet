@@ -19,16 +19,34 @@ use karet_core::NotificationId;
 use karet_widgets::ToastCard;
 
 /// A live notification, how many identical occurrences it stands for, and the
-/// instant of the latest one.
+/// instants its age and its expiry run from.
 struct Active {
     note: Notification,
     /// Expiry runs from here, so every repeat restarts it.
     last: Instant,
+    /// The card's age runs from here: its latest occurrence, except that a
+    /// progress update keeps the operation's start so the age reads as running
+    /// time.
+    since: Instant,
     /// Occurrences folded into this card; at least 1.
     count: usize,
+    /// Whether the card reports a running operation (see
+    /// [`NotificationCenter::push_progress`]).
+    progress: bool,
 }
 
 impl Active {
+    /// A fresh card for one occurrence of `note` arriving at `now`.
+    fn new(note: Notification, now: Instant) -> Self {
+        Self {
+            note,
+            last: now,
+            since: now,
+            count: 1,
+            progress: false,
+        }
+    }
+
     /// How long until this card closes by itself as of `now`; `None` for a card
     /// that waits to be dismissed.
     fn remaining(&self, now: Instant) -> Option<Duration> {
@@ -90,18 +108,43 @@ impl NotificationCenter {
         {
             self.active.remove(pos);
         }
-        self.active.push(Active {
-            note,
-            last: now,
-            count: 1,
-        });
+        self.active.push(Active::new(note, now));
+        id
+    }
+
+    /// Accept a progress update for the running operation `note.tag` names, and
+    /// return the id of the card showing it.
+    ///
+    /// The first update is pushed like any tagged notification. Each later one
+    /// rewrites that progress card in place: it keeps its id, its place and its
+    /// start time, so its age reads as how long the operation has been running.
+    /// Any other notification under the same tag — the operation's final outcome —
+    /// replaces the card as [`Self::push`] does and starts again at `now`.
+    pub(crate) fn push_progress(&mut self, mut note: Notification, now: Instant) -> NotificationId {
+        let tag = note.tag.clone();
+        if tag.is_some()
+            && let Some(card) = self
+                .active
+                .iter_mut()
+                .find(|a| a.progress && a.note.tag == tag)
+        {
+            note.id = card.note.id;
+            card.note = note;
+            card.last = now;
+            return card.note.id;
+        }
+        let id = self.push(note, now);
+        if let Some(card) = self.active.iter_mut().find(|a| a.note.id == id) {
+            card.progress = true;
+        }
         id
     }
 
     /// Fold `note` into the active untagged card showing the same message, if one
     /// exists, and return that card's id.
     ///
-    /// The card counts one more occurrence and restarts its expiry from `now`. It
+    /// The card counts one more occurrence and restarts both its age and its
+    /// expiry from `now`, since a stack shows its latest occurrence. It
     /// keeps its id, so a click aimed at it still lands, and its place, so two
     /// alternating messages do not swap — unless it sits outside the newest
     /// [`Self::MAX_ACTIVE`], hidden behind "+N more", where a repeat would go
@@ -121,6 +164,7 @@ impl NotificationCenter {
         };
         card.count = card.count.saturating_add(1);
         card.last = now;
+        card.since = now;
         Some(card.note.id)
     }
 
@@ -178,7 +222,7 @@ impl NotificationCenter {
             .map(|a| ToastCard {
                 notification: &a.note,
                 count: a.count,
-                age: now.saturating_duration_since(a.last),
+                age: now.saturating_duration_since(a.since),
                 remaining: a.remaining(now),
             })
             .collect()
@@ -376,6 +420,56 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// A progress update titled `title` under the tag `op`.
+    fn progress(title: &str) -> Notification {
+        Notification {
+            title: title.to_string(),
+            ..note(Some("op"), None)
+        }
+    }
+
+    #[test]
+    fn progress_updates_keep_their_start_time_id_and_place() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        let first = c.push_progress(progress("downloading 10%"), start);
+        c.push(titled("later"), start + Duration::from_secs(1));
+        let update = start + Duration::from_secs(5);
+        assert_eq!(c.push_progress(progress("downloading 90%"), update), first);
+        let cards = c.cards(update + Duration::from_secs(2));
+        let shown: Vec<_> = cards
+            .iter()
+            .map(|card| (card.notification.title.as_str(), card.age))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("later", Duration::from_secs(6)),
+                ("downloading 90%", Duration::from_secs(7)),
+            ]
+        );
+        assert_eq!(cards.get(1).map(|card| card.notification.id), Some(first));
+    }
+
+    #[test]
+    fn any_other_tagged_replacement_starts_again_now() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        let running = c.push_progress(progress("downloading"), start);
+        let done = start + Duration::from_secs(5);
+        // The outcome under the same tag replaces the progress card afresh.
+        let outcome = c.push(progress("downloaded"), done);
+        assert_ne!(outcome, running);
+        let ages: Vec<_> = c.cards(done).iter().map(|card| card.age).collect();
+        assert_eq!(ages, vec![Duration::ZERO]);
+        // And a progress update after it is a new operation, not a resumed one.
+        let again = done + Duration::from_secs(1);
+        let restarted = c.push_progress(progress("downloading"), again);
+        assert_ne!(restarted, outcome);
+        let ages: Vec<_> = c.cards(again).iter().map(|card| card.age).collect();
+        assert_eq!(ages, vec![Duration::ZERO]);
     }
 
     #[test]
