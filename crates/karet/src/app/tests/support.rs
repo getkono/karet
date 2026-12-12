@@ -165,7 +165,9 @@ pub(crate) fn test_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("karet-{name}-{}-{unique}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
-    dir
+    // The app opens canonical paths, so a temp dir reached through a symlink
+    // (e.g. `/mnt` -> `/var/mnt`) must be resolved for expectations to match.
+    std::fs::canonicalize(&dir).unwrap_or(dir)
 }
 
 pub(crate) fn write_file(root: &Path, rel: &str, contents: &[u8]) {
