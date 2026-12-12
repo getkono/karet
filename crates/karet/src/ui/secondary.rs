@@ -218,13 +218,18 @@ pub(super) fn draw_markdown_preview(
         // being sized bumps it, and the next frame re-wraps it as a chip.
         *preview.rendered = Some(key);
     }
-    // A re-wrap moves every row, so a free-scrolling preview re-anchors on it too.
+    // A re-wrap moves every row, so a free-scrolling preview re-anchors on it too. A
+    // preview already on the source's line keeps its row: one line can wrap to many
+    // rows, and snapping to the first would undo every wheel step inside it.
     if let Some(source_line) = preview
         .source_scroll
         .filter(|_| rewrap || !preview.free_scroll)
     {
-        *preview.scroll =
-            u16::try_from(preview.wrapped.wrapped_line_for_source(source_line)).unwrap_or(u16::MAX);
+        let last = preview.buffer.line_count().saturating_sub(1);
+        let row = preview
+            .wrapped
+            .follow_source(usize::from(*preview.scroll), source_line, last);
+        *preview.scroll = u16::try_from(row).unwrap_or(u16::MAX);
     }
     let mut state = MarkdownViewState {
         scroll: *preview.scroll,
