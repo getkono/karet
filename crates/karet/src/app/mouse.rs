@@ -110,6 +110,7 @@ impl App {
             || over_seam_affordance
             || over_commits_title
             || self.definition_hover.is_some()
+            || self.inlay_link_hovered().is_some()
         {
             Some("pointer")
         } else {

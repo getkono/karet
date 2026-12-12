@@ -262,6 +262,10 @@ pub(crate) struct DocState {
     /// The buffer version each held hint set is positioned against: the
     /// version it was answered for, then each version an edit carried it to.
     pub(crate) inlay_version: HashMap<DocumentId, u64>,
+    /// The buffer version each held hint set was *answered* for, which edits
+    /// do not move. A server keys the payloads it defers to this version, so
+    /// a set the buffer has moved past is not resolved from.
+    pub(crate) inlay_answered: HashMap<DocumentId, u64>,
     /// What each cached hint set covers, so an unchanged viewport asks again
     /// for nothing.
     pub(crate) inlay_covered: HashMap<DocumentId, HintRange>,

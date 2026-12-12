@@ -266,7 +266,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         // The panes are not drawn under another view, so they record no hit
         // regions; the inlay hints kept on the app are dropped with them.
         View::GitHub => {
-            app.inlay_ui.hits.clear();
+            app.clear_inlay_hits();
             draw_github_view(f, app, &theme, main, &mut hits.scroll);
         },
     }

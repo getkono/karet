@@ -372,6 +372,275 @@ fn a_click_a_hint_cannot_serve_falls_through_to_the_editor() {
     assert!(!app.handle_inlay_hint_mouse(&ctrl));
 }
 
+/// `split_hint` with its `Vec` part already leading to `vec.rs`.
+fn located_hint(vec: &std::path::Path) -> InlayHint {
+    InlayHint {
+        parts: vec![
+            part(": "),
+            InlayHintLabelPart {
+                location: Some(at(vec, 1, 4)),
+                ..part("Vec")
+            },
+        ],
+        ..split_hint()
+    }
+}
+
+fn ctrl_rest_on(app: &mut App, hit: InlayHintHit) {
+    app.handle_mouse(mouse(
+        MouseEventKind::Moved,
+        (hit.rect.x, hit.rect.y),
+        KeyModifiers::CONTROL,
+    ));
+}
+
+/// Whether every cell of `hit`'s rect in `painted` is underlined.
+fn underlined(painted: &ratatui::buffer::Buffer, hit: InlayHintHit) -> bool {
+    (hit.rect.x..hit.rect.right()).all(|x| {
+        painted[(x, hit.rect.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::UNDERLINED)
+    })
+}
+
+/// Whether any cell of `hit`'s rect in `painted` is underlined.
+fn any_underlined(painted: &ratatui::buffer::Buffer, hit: InlayHintHit) -> bool {
+    (hit.rect.x..hit.rect.right()).any(|x| {
+        painted[(x, hit.rect.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::UNDERLINED)
+    })
+}
+
+/// Holding Ctrl over a part a click would follow shows it as a link: its
+/// cells are underlined and the pointer becomes a hand. A part that leads
+/// nowhere, or the same part without Ctrl, promises nothing.
+///
+/// Falsified by: `inlay_link_hovered` ignoring the location (the `: ` part
+/// underlines) or the modifier (a plain hover underlines).
+#[test]
+fn ctrl_over_a_part_with_a_location_underlines_it_and_shows_a_pointer() {
+    let vec = target("inlay-affordance");
+    let (_, mut app) = painted_app(located_hint(&vec));
+    app.caps.pointer_shapes = true;
+    let (colon, ty) = (
+        part_hit(&app, 0).expect("painted"),
+        part_hit(&app, 1).expect("painted"),
+    );
+
+    ctrl_rest_on(&mut app, ty);
+    assert_eq!(app.caps.pointer_shape, Some("pointer"));
+    let painted = frame(&mut app, 100, 12);
+    assert!(underlined(&painted, ty), "the type name is underlined");
+    assert!(!any_underlined(&painted, colon), "only the part that leads");
+
+    ctrl_rest_on(&mut app, colon);
+    assert_eq!(app.caps.pointer_shape, None, "`: ` leads nowhere");
+    let painted = frame(&mut app, 100, 12);
+    assert!(!any_underlined(&painted, colon));
+    assert!(!any_underlined(&painted, ty));
+
+    rest_on(&mut app, ty);
+    assert_eq!(app.caps.pointer_shape, None, "no Ctrl, no promise");
+    let painted = frame(&mut app, 100, 12);
+    assert!(!any_underlined(&painted, ty));
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+}
+
+/// A part whose location the server deferred is underlined once the resolve
+/// the hover sent brings it, while the pointer still rests there.
+///
+/// Falsified by: the hover resolving only for a missing tooltip, which this
+/// hint has, so the location never arrives.
+#[test]
+fn a_deferred_part_is_underlined_once_its_location_arrives() {
+    let vec = target("inlay-affordance-deferred");
+    let hint = InlayHint {
+        tooltip: Some(plain("the whole hint")),
+        payload: Some("{\"data\":6}".to_owned()),
+        ..split_hint()
+    };
+    let (backend, mut app) = painted_app(hint.clone());
+    let ty = part_hit(&app, 1).expect("painted");
+    ctrl_rest_on(&mut app, ty);
+    let painted = frame(&mut app, 100, 12);
+    assert!(!any_underlined(&painted, ty), "nothing promised yet");
+    let (id, _) = resolve_requests(&backend)
+        .last()
+        .cloned()
+        .expect("the hover asks for the location");
+
+    let mut resolved = hint;
+    resolved.parts[1].location = Some(at(&vec, 1, 4));
+    app.on_backend_event(
+        Some(id),
+        SessionEvent::InlayHintResolved {
+            doc: DOC,
+            hint: resolved,
+        },
+    );
+    let painted = frame(&mut app, 100, 12);
+    assert!(underlined(&painted, ty));
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+}
+
+/// Type `text` at the caret, through the same path a keystroke takes.
+fn type_text(app: &mut App, text: &str) {
+    app.submit_edit(|caret, selection, _, base| {
+        Some(karet_editor::editing::insert(caret, selection, base, text))
+    });
+}
+
+/// The inlay-hint requests a backend received.
+fn inlay_request_ids(backend: &RecordingBackend) -> Vec<RequestId> {
+    backend
+        .sent
+        .lock()
+        .map(|sent| {
+            sent.iter()
+                .filter_map(|(id, command)| {
+                    matches!(command, SessionCommand::Lsp(LspCommand::InlayHints { .. }))
+                        .then_some(*id)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// An app holding `hint` as answered for the current buffer, then edited on
+/// a later line: the held set is carried across, and the buffer has moved
+/// past what it was answered for.
+fn edited_after_paint(hint: InlayHint) -> (std::sync::Arc<RecordingBackend>, App) {
+    let (backend, mut app) = painted_app(hint);
+    let version = app.buffer_version(DOC).unwrap_or_default();
+    app.docs.inlay_version.insert(DOC, version);
+    app.docs.inlay_answered.insert(DOC, version);
+    type_text(&mut app, "x");
+    assert!(app.inlay_hints_stale(DOC));
+    (backend, app)
+}
+
+/// Ask for the fresh set once the edits have paused, and answer it with
+/// `hints`.
+fn adopt_fresh(app: &mut App, backend: &RecordingBackend, hints: Vec<InlayHint>) {
+    let quiet = std::time::Instant::now()
+        + karet_session::LSP_CHANGE_DEBOUNCE
+        + std::time::Duration::from_secs(1);
+    app.request_inlay_hints_at(quiet);
+    let id = inlay_request_ids(backend)
+        .last()
+        .copied()
+        .expect("the pause asks for a fresh set");
+    let version = app.buffer_version(DOC).unwrap_or_default();
+    app.on_inlay_hints(Some(id), DOC, version, hints);
+}
+
+/// Right after an edit, the held set's payloads are keyed to text the server
+/// no longer has: neither a hover nor a Ctrl+click resolves from it. The
+/// click waits, and the matching hint of the fresh set is resolved and
+/// followed with no second click.
+///
+/// Falsified by: resolving from the stale set (a request goes out with the
+/// old payload), or not following the deferred click on adoption.
+#[test]
+fn a_ctrl_click_after_an_edit_follows_the_fresh_hint() {
+    let vec = target("inlay-follow-after-edit");
+    let stale = InlayHint {
+        payload: Some("{\"data\":\"old\"}".to_owned()),
+        ..split_hint()
+    };
+    let (backend, mut app) = edited_after_paint(stale.clone());
+    let ty = part_hit(&app, 1).expect("painted");
+    rest_on(&mut app, ty);
+    ctrl_click(&mut app, ty);
+    assert!(
+        resolve_requests(&backend).is_empty(),
+        "a stale payload is never sent"
+    );
+
+    let fresh = InlayHint {
+        payload: Some("{\"data\":\"new\"}".to_owned()),
+        ..stale
+    };
+    adopt_fresh(&mut app, &backend, vec![fresh.clone()]);
+    let requests = resolve_requests(&backend);
+    assert_eq!(requests.len(), 1, "the fresh hint is resolved");
+    let (id, asked) = requests[0].clone();
+    assert_eq!(asked.payload, fresh.payload);
+
+    let mut resolved = fresh;
+    resolved.parts[1].location = Some(at(&vec, 2, 3));
+    app.on_backend_event(
+        Some(id),
+        SessionEvent::InlayHintResolved {
+            doc: DOC,
+            hint: resolved,
+        },
+    );
+    assert_eq!(landed(&mut app), (Some(vec.clone()), LineCol::new(2, 3)));
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+}
+
+/// A fresh set that already carries the location is followed at once; one
+/// without the clicked hint follows nothing, silently.
+#[test]
+fn a_deferred_click_follows_a_located_fresh_hint_and_drops_a_missing_one() {
+    let vec = target("inlay-follow-fresh-located");
+    let stale = InlayHint {
+        payload: Some("{\"data\":\"old\"}".to_owned()),
+        ..split_hint()
+    };
+    let (backend, mut app) = edited_after_paint(stale.clone());
+    let ty = part_hit(&app, 1).expect("painted");
+    ctrl_click(&mut app, ty);
+    adopt_fresh(&mut app, &backend, vec![located_hint(&vec)]);
+    assert!(resolve_requests(&backend).is_empty());
+    assert_eq!(landed(&mut app), (Some(vec.clone()), LineCol::new(1, 4)));
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+
+    let (backend, mut app) = edited_after_paint(stale);
+    let before = landed(&mut app);
+    let ty = part_hit(&app, 1).expect("painted");
+    ctrl_click(&mut app, ty);
+    let elsewhere = InlayHint {
+        position: LineCol::new(1, 5),
+        ..split_hint()
+    };
+    adopt_fresh(&mut app, &backend, vec![elsewhere]);
+    assert!(resolve_requests(&backend).is_empty());
+    assert_eq!(landed(&mut app), before, "nothing to follow");
+    assert_eq!(app.inlay_ui.deferred, None);
+}
+
+/// With one document in two splits, Ctrl+click on a hint in the split that
+/// is not focused focuses it and goes where the part leads.
+///
+/// Falsified by: recording hit regions for the focused split only, so the
+/// click misses and falls through to the editor.
+#[test]
+fn ctrl_click_on_a_hint_in_an_unfocused_split_focuses_it_and_follows() {
+    let vec = target("inlay-follow-split");
+    let (_, mut app) = painted_app(located_hint(&vec));
+    let first = app.focus_pane();
+    app.split_focused(karet_widgets::SplitDir::Right);
+    frame(&mut app, 100, 12);
+    assert_ne!(app.focus_pane(), first);
+    let Some(&(pane, hit)) = app
+        .inlay_ui
+        .background_hits
+        .iter()
+        .find(|(_, hit)| hit.hint == 0 && hit.part == 1)
+    else {
+        panic!("the unfocused split's hint is recorded");
+    };
+    assert_eq!(pane, first);
+
+    ctrl_click(&mut app, hit);
+    assert_eq!(app.focus_pane(), first, "the clicked split takes focus");
+    assert_eq!(landed(&mut app), (Some(vec.clone()), LineCol::new(1, 4)));
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+}
+
 fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     app.handle_key(KeyEvent::new(code, modifiers));
 }
