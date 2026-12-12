@@ -99,6 +99,45 @@ fn blames_two_commits_into_ordered_groups() -> TestResult {
 }
 
 #[test]
+fn blames_a_sha256_repository() -> TestResult {
+    if !have_git() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    // Skip only when this `git` cannot create a SHA-256 repository (before 2.29).
+    if git(
+        root,
+        &["init", "-q", "-b", "main", "--object-format=sha256"],
+    )
+    .is_err()
+    {
+        return Ok(());
+    }
+    std::fs::write(root.join("file.txt"), "one\ntwo\n")?;
+    git(root, &["add", "file.txt"])?;
+    git(root, &["commit", "-q", "-m", "first"])?;
+    std::fs::write(root.join("file.txt"), "one\nTWO\n")?;
+    git(root, &["commit", "-q", "-am", "second"])?;
+
+    let groups = blameline::blame_file(root, Path::new("file.txt"))?;
+
+    let shape: Vec<(u32, u32, &str)> = groups
+        .iter()
+        .map(|g| (g.lines.start, g.lines.end, g.message.as_str()))
+        .collect();
+    assert_eq!(shape, vec![(1, 1, "first"), (2, 2, "second")]);
+    assert!(
+        groups
+            .iter()
+            .all(|g| g.commit_hash.len() == 64
+                && g.commit_hash.bytes().all(|b| b.is_ascii_hexdigit())),
+        "SHA-256 ids are 64 hex digits: {groups:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn uncommitted_file_reports_not_committed() -> TestResult {
     // Skip when git isn't installed (keeps pure environments green).
     if Command::new("git").arg("--version").output().is_err() {
