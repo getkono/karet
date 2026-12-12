@@ -25,4 +25,7 @@ pub(crate) struct MarkdownPreviewState {
     pub(crate) rendered: Option<PreviewKey>,
     /// The first visible wrapped line.
     pub(crate) scroll: u16,
+    /// Whether the preview fills the whole pane, hiding the source editor, rather
+    /// than sharing the pane with it.
+    pub(crate) full_pane: bool,
 }

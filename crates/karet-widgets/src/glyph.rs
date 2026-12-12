@@ -47,6 +47,8 @@ pub enum UiIcon {
     Symlink,
     /// Show or hide a rendered preview for the active document.
     Preview,
+    /// Show the rendered preview across the whole pane, hiding its source.
+    PreviewFullPane,
     /// Format a source table.
     FormatTable,
     /// An image shown as a labelled chip rather than pixels, e.g. in a markdown preview.
@@ -87,24 +89,25 @@ impl UiIcon {
     /// Nerd Font glyph (FontAwesome codepoints present in every Nerd Font build).
     fn nerd(self) -> char {
         match self {
-            Self::Explorer => '\u{f0c5}',      // files
-            Self::Search => '\u{f002}',        // magnifier
-            Self::SourceControl => '\u{f126}', // code-fork (branch)
-            Self::Spelling => '\u{f02d}',      // book (dictionary)
-            Self::Todos => '\u{f00c}',         // check mark (tasks)
-            Self::Debug => '\u{f188}',         // bug
-            Self::Problems => '\u{f06a}',      // exclamation-circle
-            Self::Hierarchy => '\u{f0e8}',     // sitemap (a tree)
-            Self::Close => '\u{f00d}',         // times
-            Self::ChevronRight => '\u{f054}',  // chevron-right
-            Self::NewFile => '\u{f15b}',       // file
-            Self::NewFolder => '\u{f07b}',     // folder
-            Self::Refresh => '\u{f021}',       // refresh
-            Self::CollapseAll => '\u{f066}',   // compress
-            Self::Symlink => '\u{f0c1}',       // link
-            Self::Preview => '\u{f06e}',       // eye
-            Self::FormatTable => '\u{f0ce}',   // table
-            Self::Image => '\u{f03e}',         // image (picture)
+            Self::Explorer => '\u{f0c5}',        // files
+            Self::Search => '\u{f002}',          // magnifier
+            Self::SourceControl => '\u{f126}',   // code-fork (branch)
+            Self::Spelling => '\u{f02d}',        // book (dictionary)
+            Self::Todos => '\u{f00c}',           // check mark (tasks)
+            Self::Debug => '\u{f188}',           // bug
+            Self::Problems => '\u{f06a}',        // exclamation-circle
+            Self::Hierarchy => '\u{f0e8}',       // sitemap (a tree)
+            Self::Close => '\u{f00d}',           // times
+            Self::ChevronRight => '\u{f054}',    // chevron-right
+            Self::NewFile => '\u{f15b}',         // file
+            Self::NewFolder => '\u{f07b}',       // folder
+            Self::Refresh => '\u{f021}',         // refresh
+            Self::CollapseAll => '\u{f066}',     // compress
+            Self::Symlink => '\u{f0c1}',         // link
+            Self::Preview => '\u{f06e}',         // eye
+            Self::PreviewFullPane => '\u{f065}', // expand
+            Self::FormatTable => '\u{f0ce}',     // table
+            Self::Image => '\u{f03e}',           // image (picture)
             // Seam lenses. Distinct silhouettes matter more than literal depiction —
             // these are read side by side on one row.
             Self::SeamApi => '\u{f06e}', // eye — visible from outside
@@ -145,6 +148,7 @@ impl UiIcon {
             Self::CollapseAll => '\u{2212}',      // − (minus / collapse)
             Self::Symlink => '\u{2197}',          // ↗ (redirect / link)
             Self::Preview => '\u{25c9}',          // ◉ (preview)
+            Self::PreviewFullPane => '\u{2922}',  // ⤢ (expand to fill)
             Self::FormatTable => '\u{25a6}',      // ▦ (grid)
             Self::Image => '\u{29c8}',            // ⧈ squared square (a framed picture)
             Self::SeamApi => '\u{25c9}',          // ◉ fisheye (a filled eye)
@@ -179,6 +183,7 @@ impl UiIcon {
             Self::CollapseAll => '-',
             Self::Symlink => '@',
             Self::Preview => 'P',
+            Self::PreviewFullPane => 'F', // full pane
             Self::FormatTable => 'T',
             Self::Image => 'I',
             // Mnemonic and unambiguous side by side; no digits, which read as counts.
@@ -266,6 +271,7 @@ mod tests {
             UiIcon::CollapseAll,
             UiIcon::Symlink,
             UiIcon::Preview,
+            UiIcon::PreviewFullPane,
             UiIcon::FormatTable,
             UiIcon::Image,
         ] {
@@ -321,6 +327,36 @@ mod tests {
         let glyph = UiIcon::Hierarchy.glyph(IconStyle::Unicode);
         assert_eq!(glyph, '\u{22d4}');
         assert_eq!(unicode_width::UnicodeWidthChar::width(glyph), Some(1));
+    }
+
+    /// The Markdown pane actions, which sit side by side at the tab bar's right edge.
+    const MARKDOWN_PANE_ICONS: [UiIcon; 3] = [
+        UiIcon::Preview,
+        UiIcon::PreviewFullPane,
+        UiIcon::FormatTable,
+    ];
+
+    #[test]
+    fn markdown_pane_action_glyphs_are_distinct_and_narrow_in_every_style() {
+        // Each action owns a fixed three-cell hit region, so a shared glyph makes two
+        // buttons indistinguishable and a wide one shifts the next off its target.
+        for style in [IconStyle::NerdFont, IconStyle::Unicode, IconStyle::Ascii] {
+            let mut seen: Vec<char> = MARKDOWN_PANE_ICONS
+                .iter()
+                .map(|icon| icon.glyph(style))
+                .collect();
+            let total = seen.len();
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(
+                seen.len(),
+                total,
+                "duplicate pane action glyph in {style:?}"
+            );
+        }
+        let full = UiIcon::PreviewFullPane.glyph(IconStyle::Unicode);
+        assert_eq!(UnicodeWidthChar::width(full), Some(1));
+        assert_eq!(UnicodeWidthChar::width_cjk(full), Some(1));
     }
 
     /// The seam legend, which is read as a group on a single row.
@@ -447,6 +483,10 @@ mod tests {
         assert_eq!(UiIcon::SeamInactive.glyph(IconStyle::Unicode), '\u{2219}');
         assert_eq!(UiIcon::ViewEditor.glyph(IconStyle::Unicode), '\u{270e}');
         assert_eq!(UiIcon::ViewGithub.glyph(IconStyle::Unicode), '\u{2388}');
+        assert_eq!(
+            UiIcon::PreviewFullPane.glyph(IconStyle::Unicode),
+            '\u{2922}'
+        );
         // #211: assert_eq!(UiIcon::ViewAgents.glyph(IconStyle::Unicode), '\u{2042}');
     }
 

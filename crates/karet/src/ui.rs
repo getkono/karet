@@ -705,6 +705,13 @@ fn pane_actions(tab: &Tab) -> Vec<(UiIcon, Command, bool)> {
                     Command::MarkdownPreviewSide,
                     tab.markdown_preview.is_some(),
                 ),
+                (
+                    UiIcon::PreviewFullPane,
+                    Command::MarkdownPreviewFullPane,
+                    tab.markdown_preview
+                        .as_ref()
+                        .is_some_and(|preview| preview.full_pane),
+                ),
                 (UiIcon::FormatTable, Command::FormatMarkdownTables, false),
             ]
         },

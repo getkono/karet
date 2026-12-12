@@ -259,18 +259,27 @@ fn symbolic_link_tabs_carry_the_configured_link_marker() {
 fn markdown_tabs_expose_preview_and_table_actions() {
     let mut tab = test_code_tab("/repo/README.md");
     let actions = pane_actions(&tab);
-    assert_eq!(actions.len(), 2);
     assert_eq!(
-        actions[0],
-        (UiIcon::Preview, Command::MarkdownPreviewSide, false)
-    );
-    assert_eq!(
-        actions[1],
-        (UiIcon::FormatTable, Command::FormatMarkdownTables, false)
+        actions,
+        vec![
+            (UiIcon::Preview, Command::MarkdownPreviewSide, false),
+            (
+                UiIcon::PreviewFullPane,
+                Command::MarkdownPreviewFullPane,
+                false
+            ),
+            (UiIcon::FormatTable, Command::FormatMarkdownTables, false),
+        ]
     );
 
     tab.markdown_preview = Some(crate::tab::MarkdownPreviewState::default());
     assert!(pane_actions(&tab)[0].2);
+    assert!(!pane_actions(&tab)[1].2, "a split preview is not full-pane");
+    tab.markdown_preview = Some(crate::tab::MarkdownPreviewState {
+        full_pane: true,
+        ..crate::tab::MarkdownPreviewState::default()
+    });
+    assert!(pane_actions(&tab)[0].2 && pane_actions(&tab)[1].2);
     assert!(pane_actions(&test_code_tab("/repo/main.rs")).is_empty());
 }
 

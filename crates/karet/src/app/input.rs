@@ -11,6 +11,7 @@ use crate::command::Command;
 use crate::keymap;
 use crate::keymap::Context;
 use crate::keymap::Focus;
+use crate::keymap::FocusTarget;
 use crate::keymap::KeyChord;
 use crate::keymap::Modal;
 use crate::keymap::Resolved;
@@ -316,7 +317,11 @@ impl App {
         let ctx = Context::focus(self.focus_target()).with_editing(self.vi_editing());
         match keymap::resolve(ctx, &self.pending) {
             Resolved::Command(command) => {
+                let single_chord = self.pending.len() == 1;
                 self.pending.clear();
+                if single_chord && self.full_pane_preview_drops(key) {
+                    return;
+                }
                 let command = self.keyboard_command(command);
                 self.dispatch(command);
             },
@@ -331,6 +336,14 @@ impl App {
                 let plain = !key
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
+                // A full-pane preview hides its source: an unbound key must never
+                // become text in it, and only the editor's Save still reaches it.
+                if self.full_pane_preview_focused() {
+                    if !mid_sequence {
+                        self.full_pane_preview_editor_key(key);
+                    }
+                    return;
+                }
                 // The Seam view's query box takes raw characters, which its own layer
                 // cannot express — every printable key would need a binding.
                 if !mid_sequence && plain && self.view == View::Editor && self.seam_query_focused()
@@ -354,6 +367,38 @@ impl App {
                     self.dispatch(Command::InsertChar(c));
                 }
             },
+        }
+    }
+
+    /// Whether the keyboard is aimed at a full-pane Markdown preview: the preview
+    /// fills the active tab and the editor (not the sidebar or the outline) has
+    /// focus. Only then do its key guards apply; a focused sidebar panel keeps its
+    /// own plain-letter bindings.
+    fn full_pane_preview_focused(&self) -> bool {
+        self.full_pane_preview_active() && self.focus_target() == FocusTarget::Pager
+    }
+
+    /// Whether a focused full-pane Markdown preview swallows the single-chord `key`
+    /// although the Pager layer binds it. The pager's bare letters (`q` closes the
+    /// tab, `[`/`]` step and `x` marks changed files) are for read-only views: on a
+    /// document the user is writing, a stray `q` would close it. The pager's scroll
+    /// keys still apply, and so does a multi-key sequence (`Ctrl+K V`) whose last
+    /// key is a plain letter.
+    fn full_pane_preview_drops(&self, key: KeyEvent) -> bool {
+        self.full_pane_preview_focused()
+            && matches!(key.code, KeyCode::Char(_))
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
+    }
+
+    /// Give a full-pane Markdown preview the one editor chord that does not edit the
+    /// hidden source: Save, so a dirty document can still be written from here.
+    fn full_pane_preview_editor_key(&mut self, key: KeyEvent) {
+        let ctx = Context::focus(FocusTarget::Editor);
+        if let Resolved::Command(Command::Save) = keymap::resolve(ctx, &[KeyChord::from_event(key)])
+        {
+            self.dispatch(Command::Save);
         }
     }
 

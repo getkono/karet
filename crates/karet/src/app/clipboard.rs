@@ -661,8 +661,12 @@ impl App {
 
     /// Paste `text` (newlines already normalized) into the active code tab at
     /// every caret, using the entry karet copied when the clipboard still holds
-    /// its text.
+    /// its text. A full-pane Markdown preview hides the source, so nothing is
+    /// pasted into it, whether by a terminal paste or the Paste command.
     pub(super) fn paste_into_editor(&mut self, text: &str) {
+        if self.full_pane_preview_active() {
+            return;
+        }
         let copied = self.clipboard.copied(text).cloned();
         // Only a paste of several lines can re-indent, so only one parses.
         let syntax = multi_line(text).then(|| self.syntax_indent()).flatten();

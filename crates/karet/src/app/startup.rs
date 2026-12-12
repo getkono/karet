@@ -543,12 +543,29 @@ impl App {
         self.tabs.get(self.active).is_some_and(Tab::is_diff)
     }
 
+    /// Whether the active tab's Markdown preview fills its pane, hiding the source.
+    /// An open merge conflict draws its editor in place of the preview, so it takes
+    /// precedence: the keys, scrolling and paste then reach the visible conflict.
+    pub(super) fn full_pane_preview_active(&self) -> bool {
+        self.tabs.get(self.active).is_some_and(|tab| {
+            tab.merge_conflict.is_none()
+                && tab
+                    .markdown_preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.full_pane)
+        })
+    }
+
     /// The content kind of the active editor tab, mapping the shell's tab model
     /// down to the coarse [`EditorTab`] the keymap layers on. Read-only scrollable
     /// views ([`EditorTab::Pager`]) scroll on the arrows; a too-large placeholder
     /// gets its own "open anyway" layer; a diff its layout/next-change keys; every
-    /// other tab is [`EditorTab::Plain`].
+    /// other tab is [`EditorTab::Plain`]. A code tab whose Markdown preview fills the
+    /// pane is a pager too: its source is hidden, so typing must not edit it.
     pub(super) fn active_editor_tab(&self) -> EditorTab {
+        if self.full_pane_preview_active() {
+            return EditorTab::Pager;
+        }
         match self.tabs.get(self.active).map(|t| &t.kind) {
             Some(TabKind::Diff { .. }) => EditorTab::Diff,
             Some(
