@@ -569,8 +569,8 @@ fn decode_gamut_jpeg(bytes: &[u8]) -> Result<Image, ImageError> {
     let dimensions = decoded.dimensions();
     let rgb = decoded.into_samples();
     let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
-    for pixel in rgb.chunks_exact(3) {
-        rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+    for &[r, g, b] in rgb.as_chunks::<3>().0 {
+        rgba.extend_from_slice(&[r, g, b, 255]);
     }
     Ok(Image {
         rgba,

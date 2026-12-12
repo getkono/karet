@@ -414,7 +414,7 @@ fn the_wrap_cache_measures_again_after_an_edit_or_a_new_hint() {
     let hints = [VirtualText::inline(0, 0, "12345", ThemeRole::InlayHint)];
     let target = render_wrapped(&buffer, &mut state, area, &hints);
     assert_eq!(state.wraps.measured(), 2);
-    assert_eq!(row(&target, 0), format!(" 1 12345{}", &alphabet(12)));
+    assert_eq!(row(&target, 0), format!(" 1 12345{}", alphabet(12)));
     assert_eq!(row(&target, 1), format!("   {}", &alphabet(29)[12..]));
 
     // So does an edit, even one that keeps the line's length.

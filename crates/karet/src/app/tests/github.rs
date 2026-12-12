@@ -495,11 +495,9 @@ fn pull_request_conversation_renders_github_familiar_controls_and_success_colour
             activity_error: None,
         },
     );
-    let mut terminal =
-        Terminal::new(TestBackend::new(120, 32)).map_err(|error| error.to_string())?;
-    terminal
-        .draw(|frame| crate::ui::draw(frame, &mut app))
-        .map_err(|error| error.to_string())?;
+    // `TestBackend` cannot fail: its error type is `Infallible`.
+    let Ok(mut terminal) = Terminal::new(TestBackend::new(120, 32));
+    let Ok(_) = terminal.draw(|frame| crate::ui::draw(frame, &mut app));
     let buffer = terminal.backend().buffer();
     let painted = (0..32)
         .map(|y| {
@@ -726,11 +724,9 @@ fn the_github_view_names_a_workspace_with_no_github_behind_it() -> Result<(), St
     let mut app = app();
     app.view = View::GitHub;
 
-    let mut terminal =
-        Terminal::new(TestBackend::new(100, 24)).map_err(|error| error.to_string())?;
-    terminal
-        .draw(|frame| crate::ui::draw(frame, &mut app))
-        .map_err(|error| error.to_string())?;
+    // `TestBackend` cannot fail: its error type is `Infallible`.
+    let Ok(mut terminal) = Terminal::new(TestBackend::new(100, 24));
+    let Ok(_) = terminal.draw(|frame| crate::ui::draw(frame, &mut app));
     let buffer = terminal.backend().buffer();
     let painted = (0..24)
         .map(|y| {
