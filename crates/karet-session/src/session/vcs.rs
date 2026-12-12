@@ -147,20 +147,26 @@ impl Session {
     }
 
     pub(super) fn request_blame(&self, id: RequestId, doc: DocumentId, version: u64, line: u32) {
-        let Some(document) = self.store.docs.get(&doc) else {
+        // An unknown document or a buffer that has moved on answers "no
+        // attribution" rather than nothing: the client keeps one blame in
+        // flight and waits for its answer before asking for the newest line.
+        let current = self
+            .store
+            .docs
+            .get(&doc)
+            .filter(|document| document.buffer.version() == version);
+        let Some(document) = current else {
             self.emit(
                 Some(id),
-                Event::Notification {
-                    severity: Severity::Error,
-                    kind: NotificationKind::Vcs,
-                    message: "blame: unknown document".to_string(),
+                Event::BlameResult {
+                    doc,
+                    version,
+                    line,
+                    attribution: Ok(None),
                 },
             );
             return;
         };
-        if document.buffer.version() != version {
-            return;
-        }
         let _ = self.vcs_worker.send(crate::vcs_worker::VcsJob::Blame {
             id,
             doc,

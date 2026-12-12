@@ -232,7 +232,7 @@ mod tests {
             std::iter::from_fn(|| rx.try_recv().ok()).collect();
         let hash = events.iter().find_map(|(_, event)| match event {
             Event::BlameResult {
-                attribution: Some(BlameAttribution::Commit(commit)),
+                attribution: Ok(Some(BlameAttribution::Commit(commit))),
                 ..
             } => Some(commit.hash.clone()),
             _ => None,
@@ -266,6 +266,58 @@ mod tests {
                 Event::LineChanges { markers, .. } if !markers.is_empty()
             )),
             "the edited line is marked: {events:?}"
+        );
+        Ok(())
+    }
+
+    /// A blame in a repository gix cannot read answers with a `BlameResult`
+    /// whose error names the configuration key at fault, and raises no
+    /// notification: blame runs on every cursor move, so a notification
+    /// would repeat on each one.
+    #[test]
+    fn a_blame_failure_is_a_result_not_a_notification() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let root = std::fs::canonicalize(dir.path())?;
+        // Skip only when `git` is missing.
+        if git(&root, &["init", "-q"]).is_err() {
+            return Ok(());
+        }
+        git(&root, &["config", "core.repositoryformatversion", "1"])?;
+        git(&root, &["config", "extensions.objectFormat", "sha512"])?;
+        std::fs::write(root.join("a.txt"), "one\n")?;
+        let hub = crate::cancellation::CancellationHub::default();
+        let (tx, mut rx) = crate::event_tx::EventTx::channel();
+        run(
+            &Some(root.clone()),
+            &tx,
+            &mut BlameCache::new(),
+            &mut None,
+            VcsJob::Blame {
+                id: RequestId(1),
+                doc: DocumentId(1),
+                version: 1,
+                path: root.join("a.txt"),
+                text: "one\n".to_string(),
+                line: 0,
+                cancel: hub.register(RequestId(1)),
+            },
+        );
+        let events: Vec<(Option<RequestId>, Event)> =
+            std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(
+            !events
+                .iter()
+                .any(|(_, event)| matches!(event, Event::Notification { .. })),
+            "no notification: {events:?}"
+        );
+        assert!(
+            events.iter().any(|(id, event)| *id == Some(RequestId(1))
+                && matches!(
+                    event,
+                    Event::BlameResult { attribution: Err(reason), .. }
+                        if reason.contains("extensions.objectFormat")
+                )),
+            "a blame result naming the key at fault: {events:?}"
         );
         Ok(())
     }

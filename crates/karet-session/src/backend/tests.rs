@@ -236,6 +236,57 @@ async fn local_backend_reports_an_exact_nested_repository_status() -> TestResult
     Ok(())
 }
 
+/// The "source control is unavailable" warnings `start` emits for `root`.
+fn unavailable_warnings(root: &Path) -> Vec<String> {
+    let (mut session, mut events, _snaps) = Session::new(SessionConfig {
+        roots: vec![root.to_path_buf()],
+        ..SessionConfig::default()
+    });
+    session.start();
+    std::iter::from_fn(|| events.try_recv())
+        .filter_map(|(_, event)| match event {
+            Event::Notification {
+                severity: karet_core::Severity::Warning,
+                message,
+                ..
+            } if message.starts_with("source control is unavailable") => Some(message),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A session started in a repository gix cannot read says so exactly once,
+/// naming the cause; one started outside any repository says nothing.
+/// Falsified by `start` not warning, or by warning on `NotARepository`.
+#[tokio::test]
+async fn startup_warns_once_when_the_repository_is_unreadable() -> TestResult {
+    if !git_available() {
+        return Ok(());
+    }
+    let unreadable = tempfile::tempdir()?;
+    git(unreadable.path(), &["init", "-q"])?;
+    git(
+        unreadable.path(),
+        &["config", "core.repositoryformatversion", "1"],
+    )?;
+    git(
+        unreadable.path(),
+        &["config", "extensions.objectFormat", "sha512"],
+    )?;
+    let warnings = unavailable_warnings(unreadable.path());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("extensions.objectFormat"),
+        "{warnings:?}"
+    );
+
+    // Discovery walks upwards, so a scratch directory inside some repository
+    // proves nothing here; it still must not warn.
+    let plain = tempfile::tempdir()?;
+    assert_eq!(unavailable_warnings(plain.path()), Vec::<String>::new());
+    Ok(())
+}
+
 #[tokio::test]
 async fn repository_actions_and_blame_run_off_actor() -> TestResult {
     use karet_core::BlameAttribution;
@@ -270,7 +321,7 @@ async fn repository_actions_and_blame_run_off_actor() -> TestResult {
     })
     .await?;
     assert!(
-        matches!(blamed, Some(BlameAttribution::Commit(_))),
+        matches!(blamed, Ok(Some(BlameAttribution::Commit(_)))),
         "{blamed:?}"
     );
 
@@ -287,12 +338,34 @@ async fn repository_actions_and_blame_run_off_actor() -> TestResult {
         matches!(
             unavailable,
             Event::BlameResult {
-                attribution: None,
+                attribution: Ok(None),
                 ..
             }
         ),
         "{unavailable:?}"
     );
+
+    // A blame for a version the buffer has moved past, or for a document the
+    // session does not know, is answered with no attribution rather than
+    // withdrawn: the client waits on it before asking for the newest line.
+    for (doc, version) in [(doc, version + 1), (DocumentId(u64::MAX), 0)] {
+        let blame = VcsCommand::Blame {
+            doc,
+            version,
+            line: 0,
+        };
+        let stale = answer(&backend, &mut events, blame, Some).await?;
+        assert!(
+            matches!(
+                &stale,
+                Event::BlameResult {
+                    attribution: Ok(None),
+                    ..
+                }
+            ),
+            "{stale:?}"
+        );
+    }
 
     let mut branch_options = CreateBranchOptions::default();
     branch_options.name = "feature".to_string();

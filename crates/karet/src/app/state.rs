@@ -327,6 +327,35 @@ pub(crate) struct Scm {
     pub(crate) operation: Option<VcsAction>,
 }
 
+/// Why inline blame last failed, kept until a blame attributes a line.
+///
+/// Inline blame runs on every cursor move, so a failure is never a
+/// notification: it is logged once per distinct reason and shown only when
+/// the user asks for the line's blame.
+#[derive(Default)]
+pub(crate) struct BlameFailure {
+    /// The latest failure's reason.
+    pub(crate) reason: Option<String>,
+    /// Every distinct reason already written to the log.
+    logged: HashSet<String>,
+}
+
+impl BlameFailure {
+    /// Keep `reason` as the latest failure; `true` the first time it is seen
+    /// since the last [`clear`](Self::clear), so it is logged only then.
+    pub(crate) fn record(&mut self, reason: String) -> bool {
+        let first = self.logged.insert(reason.clone());
+        self.reason = Some(reason);
+        first
+    }
+
+    /// Forget every failure: a blame has attributed a line again.
+    pub(crate) fn clear(&mut self) {
+        self.reason = None;
+        self.logged.clear();
+    }
+}
+
 /// Live current-buffer blame that still matches the active document and cursor.
 #[derive(Clone)]
 pub(crate) struct LiveBlame {

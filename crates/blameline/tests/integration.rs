@@ -210,6 +210,37 @@ fn no_repository_and_a_bare_repository_report_not_a_repository() -> TestResult {
     Ok(())
 }
 
+/// A repository whose object format gix cannot read is a `Git` error naming
+/// the configuration key at fault, not only "failed to load the git
+/// configuration", and not `NotARepository`. Falsified by mapping the
+/// discovery error with its outermost message alone.
+#[test]
+fn an_unreadable_repository_names_the_key_at_fault() -> TestResult {
+    if !have_git() {
+        return Ok(());
+    }
+
+    let repo = tempfile::tempdir()?;
+    git(repo.path(), &["init", "-q", "-b", "main"])?;
+    git(
+        repo.path(),
+        &["config", "core.repositoryformatversion", "1"],
+    )?;
+    git(
+        repo.path(),
+        &["config", "extensions.objectFormat", "sha512"],
+    )?;
+
+    match blameline::blame_file(repo.path(), Path::new("file.txt")) {
+        Err(blameline::BlameError::Git(message)) => assert!(
+            message.contains("extensions.objectFormat"),
+            "the cause is kept: {message}"
+        ),
+        other => return Err(format!("expected a Git error, got {other:?}").into()),
+    }
+    Ok(())
+}
+
 /// A file that exists but lives outside the repository's worktree is refused
 /// with a `Git` error naming it, instead of being handed to gix as a bogus
 /// path. Falsified by blaming the unstripped absolute path.
