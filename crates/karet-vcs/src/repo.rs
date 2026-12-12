@@ -137,4 +137,68 @@ mod tests {
         assert_eq!(repo.worktree_root().as_deref(), Some(expected.as_path()));
         Ok(())
     }
+
+    /// A repository made with `git init --object-format=sha256` opens, and every
+    /// read the editor relies on — status, the diff sides, history, branches, a
+    /// committed file — answers with 64-digit ids, as do the `git`-subprocess
+    /// writes. Skipped only when the installed `git` cannot create one.
+    #[test]
+    fn sha256_repository_reads_and_writes() -> Result<(), VcsError> {
+        use std::path::Path;
+        use std::path::PathBuf;
+
+        use crate::Selection;
+        use crate::StatusKind;
+
+        let Some(guard) = test_support::init_sha256("sha256")? else {
+            return Ok(());
+        };
+        let dir = guard.0.clone();
+        let first = test_support::commit(&guard, "one\n", "first")?;
+        assert_eq!(first.len(), 64, "the fixture is SHA-256: {first}");
+
+        let repo = Repository::discover(&dir)?;
+        assert_eq!(repo.head_hash()?.as_deref(), Some(first.as_str()));
+        assert_eq!(repo.current_branch()?.as_deref(), Some("main"));
+        assert!(
+            repo.branches()?
+                .iter()
+                .any(|b| b.name == "main" && b.is_head)
+        );
+        assert_eq!(
+            repo.file_at_rev(&dir.join("file.txt"), "HEAD")?,
+            Some(b"one\n".to_vec())
+        );
+
+        test_support::write(&dir, "file.txt", b"two\n")?;
+        test_support::write(&dir, "new.txt", b"new\n")?;
+        let unstaged = repo.changes(Selection::Unstaged, None)?;
+        let modified = unstaged
+            .iter()
+            .find(|c| c.path == Path::new("file.txt"))
+            .ok_or_else(|| VcsError::Git("file.txt is not reported as changed".into()))?;
+        assert_eq!(modified.status, StatusKind::Modified);
+        assert_eq!(
+            (modified.old.as_str(), modified.new.as_str()),
+            ("one\n", "two\n")
+        );
+        assert!(unstaged.iter().any(|c| c.path == Path::new("new.txt")));
+
+        repo.stage(&[PathBuf::from("file.txt"), PathBuf::from("new.txt")])?;
+        assert_eq!(repo.changes(Selection::Staged, None)?.len(), 2);
+        let second = repo.commit("second")?;
+        assert_eq!(second.len(), 64, "the commit landed: {second}");
+        assert!(repo.changes(Selection::Staged, None)?.is_empty());
+
+        let log = repo.log(0, 10)?;
+        let hashes: Vec<&str> = log.iter().map(|c| c.hash.as_str()).collect();
+        assert_eq!(hashes, [second.as_str(), first.as_str()]);
+        assert_eq!(log[0].parents, std::slice::from_ref(&first));
+        assert_eq!(repo.resolve_commit("HEAD~1")?, first);
+        let committed = repo.commit_changes(&second)?;
+        assert_eq!(committed.len(), 2);
+        let history = repo.file_history(&dir.join("file.txt"), 0, 10)?;
+        assert_eq!(history.len(), 2);
+        Ok(())
+    }
 }
