@@ -402,6 +402,49 @@ fn full_pane_preview_still_saves_the_hidden_source() {
 }
 
 #[test]
+fn a_focused_sidebar_keeps_its_plain_letters_beside_a_full_pane_preview() {
+    let mut app = markdown_app(SYNC_DOC);
+    let backend = Arc::new(RecordingBackend::new());
+    app.backend = Some(backend.clone());
+    if let TabKind::Code { doc, .. } = &mut app.tabs[app.active].kind {
+        *doc = Some(DocumentId(9));
+    }
+    app.keyboard.focus_editor();
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    app.sidebar_panel = SidebarPanel::Explorer;
+    app.keyboard.focus_sidebar();
+
+    // Ctrl+S is the Save chord the preview forwards; with the sidebar focused it
+    // must not fire through the preview's fallback.
+    send_key(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    send_key(&mut app, KeyCode::Char('a'), KeyModifiers::NONE);
+
+    assert!(
+        app.explorer.is_editing(),
+        "the Explorer's `a` (New File) reached the focused sidebar"
+    );
+    assert!(
+        saved_docs(&backend).is_empty(),
+        "the unfocused preview saved"
+    );
+}
+
+#[test]
+fn a_full_pane_preview_runs_a_global_sequence_ending_in_a_plain_letter() {
+    let mut app = markdown_app(SYNC_DOC);
+    app.keyboard.focus_editor();
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(full_pane(&app), Some(true));
+
+    // `Ctrl+K V` (Markdown Preview to the Side) ends in a bare `v`, but it is a
+    // Global sequence, not one of the pager's single letters.
+    send_key(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+    send_key(&mut app, KeyCode::Char('v'), KeyModifiers::NONE);
+
+    assert_eq!(full_pane(&app), None, "Ctrl+K V closed the preview");
+}
+
+#[test]
 fn a_merge_conflict_outranks_the_full_pane_preview_for_keys_and_paste() {
     let mut rig = markdown_rig("a|b");
     rig.app.dispatch(Command::MarkdownPreviewFullPane);

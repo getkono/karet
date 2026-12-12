@@ -317,8 +317,9 @@ impl App {
         let ctx = Context::focus(self.focus_target()).with_editing(self.vi_editing());
         match keymap::resolve(ctx, &self.pending) {
             Resolved::Command(command) => {
+                let single_chord = self.pending.len() == 1;
                 self.pending.clear();
-                if self.full_pane_preview_drops(key) {
+                if single_chord && self.full_pane_preview_drops(key) {
                     return;
                 }
                 let command = self.keyboard_command(command);
@@ -337,7 +338,7 @@ impl App {
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
                 // A full-pane preview hides its source: an unbound key must never
                 // become text in it, and only the editor's Save still reaches it.
-                if self.full_pane_preview_active() {
+                if self.full_pane_preview_focused() {
                     if !mid_sequence {
                         self.full_pane_preview_editor_key(key);
                     }
@@ -369,12 +370,22 @@ impl App {
         }
     }
 
-    /// Whether a full-pane Markdown preview swallows `key` although the Pager layer
-    /// binds it. The pager's bare letters (`q` closes the tab, `[`/`]` step and `x`
-    /// marks changed files) are for read-only views: on a document the user is
-    /// writing, a stray `q` would close it. The pager's scroll keys still apply.
+    /// Whether the keyboard is aimed at a full-pane Markdown preview: the preview
+    /// fills the active tab and the editor (not the sidebar or the outline) has
+    /// focus. Only then do its key guards apply; a focused sidebar panel keeps its
+    /// own plain-letter bindings.
+    fn full_pane_preview_focused(&self) -> bool {
+        self.full_pane_preview_active() && self.focus_target() == FocusTarget::Pager
+    }
+
+    /// Whether a focused full-pane Markdown preview swallows the single-chord `key`
+    /// although the Pager layer binds it. The pager's bare letters (`q` closes the
+    /// tab, `[`/`]` step and `x` marks changed files) are for read-only views: on a
+    /// document the user is writing, a stray `q` would close it. The pager's scroll
+    /// keys still apply, and so does a multi-key sequence (`Ctrl+K V`) whose last
+    /// key is a plain letter.
     fn full_pane_preview_drops(&self, key: KeyEvent) -> bool {
-        self.full_pane_preview_active()
+        self.full_pane_preview_focused()
             && matches!(key.code, KeyCode::Char(_))
             && !key
                 .modifiers
