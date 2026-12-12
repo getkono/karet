@@ -652,6 +652,50 @@ mod tests {
     }
 
     #[test]
+    fn the_narrowest_area_that_draws_a_card_still_shows_the_widest_count() {
+        // Layout refuses an area narrower than this, so no laid-out card is ever
+        // narrower than `MIN_WIDTH`, which holds the widest label.
+        let narrow = Rect::new(0, 0, MIN_WIDTH + MARGIN_X * 2, 6);
+        let (slot, _, text) = bottom_border("a title far wider than the card", 5000, narrow);
+        assert_eq!(slot.rect.width, MIN_WIDTH);
+        assert!(
+            text.starts_with("└─") && text.ends_with(" ×999+ ─┘"),
+            "{text}"
+        );
+        let (none, _, _) = bottom_border("x", 5000, Rect::new(0, 0, MIN_WIDTH + 1, 6));
+        assert_eq!(none.rect, Rect::default(), "a narrower area draws no card");
+    }
+
+    #[test]
+    fn a_card_too_narrow_for_its_count_keeps_a_plain_bottom_border() {
+        // `render_count` guards a rect below the label, its corners and the `─`
+        // kept right of it; draw it straight onto such cards.
+        let theme = Theme::dark();
+        let color = theme.role(severity_role(Severity::Error)).to_ratatui();
+        for (count, width) in [(2, 6), (1000, 9), (1000, 4)] {
+            let rect = Rect::new(0, 0, width, 3);
+            let mut buffer = Buffer::empty(rect);
+            Block::bordered().render(rect, &mut buffer);
+            let before = buffer.clone();
+            render_count(count, rect, color, color, &mut buffer);
+            assert_eq!(buffer, before, "{count} in {width} columns");
+            let row = (0..width)
+                .map(|column| buffer[(column, 2)].symbol())
+                .collect::<String>();
+            assert!(row.starts_with('└') && row.ends_with('┘'), "{row}");
+        }
+        // At exactly the guard's width the label fits between both corners.
+        let rect = Rect::new(0, 0, 10, 3);
+        let mut buffer = Buffer::empty(rect);
+        Block::bordered().render(rect, &mut buffer);
+        render_count(1000, rect, color, color, &mut buffer);
+        let row = (0..10)
+            .map(|column| buffer[(column, 2)].symbol())
+            .collect::<String>();
+        assert_eq!(row, "└ ×999+ ─┘");
+    }
+
+    #[test]
     fn the_count_moves_neither_the_card_nor_its_close_glyph() {
         let (one, _, _) = bottom_border("hello", 1, area());
         for count in [2, 999, 1000] {
