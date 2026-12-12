@@ -189,8 +189,9 @@ model through a curated subset; everything else is a deliberate non-goal recorde
 
 `Markdown: Toggle Full-Pane Preview` (the expand button beside the eye) shows the
 preview across the whole pane, hiding the source; the arrows, Page Up/Down and
-Home/End scroll it, typing edits nothing, and the source stays scrolled to match.
-Pressing it again returns to the side-by-side split; the eye closes the preview from
+Home/End scroll it, and the source stays scrolled to match. Neither typing nor
+pasting edits the hidden source, but `Ctrl+S` still saves it. An open merge conflict
+draws over the preview and takes the keys until it is resolved. Pressing it again returns to the side-by-side split; the eye closes the preview from
 either layout.
 
 | HTML | Renders as |

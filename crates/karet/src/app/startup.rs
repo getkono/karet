@@ -544,11 +544,16 @@ impl App {
     }
 
     /// Whether the active tab's Markdown preview fills its pane, hiding the source.
+    /// An open merge conflict draws its editor in place of the preview, so it takes
+    /// precedence: the keys, scrolling and paste then reach the visible conflict.
     pub(super) fn full_pane_preview_active(&self) -> bool {
-        self.tabs
-            .get(self.active)
-            .and_then(|tab| tab.markdown_preview.as_ref())
-            .is_some_and(|preview| preview.full_pane)
+        self.tabs.get(self.active).is_some_and(|tab| {
+            tab.merge_conflict.is_none()
+                && tab
+                    .markdown_preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.full_pane)
+        })
     }
 
     /// The content kind of the active editor tab, mapping the shell's tab model

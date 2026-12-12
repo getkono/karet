@@ -349,15 +349,72 @@ fn full_pane_preview_is_a_no_op_on_a_non_markdown_tab() {
     assert!(last_message(&app).is_some());
 }
 
+/// A rig whose one tab is a Markdown document with a backend applying its edits.
+fn markdown_rig(marked: &str) -> super::harness::Rig {
+    let mut rig = super::harness::Rig::new(marked);
+    let idx = rig.app.active;
+    if let TabKind::Code { file_type, .. } = &mut rig.app.tabs[idx].kind {
+        *file_type = language_type("Markdown");
+    }
+    rig
+}
+
 #[test]
-fn full_pane_preview_takes_pager_keys_so_typing_never_edits_the_hidden_source() {
+fn full_pane_preview_never_edits_the_hidden_source_by_key_or_paste() {
+    use super::harness::Step;
+    let mut rig = markdown_rig("a|b");
+    rig.app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(rig.app.active_editor_tab(), EditorTab::Pager);
+    rig.app.clipboard.set("clip").unwrap_or_default();
+
+    let plain = KeyModifiers::NONE;
+    for code in [KeyCode::Char('z'), KeyCode::Enter, KeyCode::Backspace] {
+        rig.step(Step::Key(code, plain));
+    }
+    // The pager's bare letters are for read-only views: `q` must not close a document.
+    rig.step(Step::Key(KeyCode::Char('q'), plain));
+    rig.step(Step::Key(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    rig.step(Step::Cmd(Command::Paste));
+    rig.app.handle_paste("pasted".to_owned());
+    assert_eq!(rig.app.tabs.len(), 1, "q kept the document open");
+    assert_eq!(rig.marked(), "a|b");
+
+    // Back beside the source, the same paste lands, so the rig does apply edits.
+    rig.step(Step::Cmd(Command::MarkdownPreviewFullPane));
+    rig.app.handle_paste("x".to_owned());
+    assert_eq!(rig.marked(), "ax|b");
+}
+
+#[test]
+fn full_pane_preview_still_saves_the_hidden_source() {
     let mut app = markdown_app(SYNC_DOC);
+    let backend = Arc::new(RecordingBackend::new());
+    app.backend = Some(backend.clone());
+    if let TabKind::Code { doc, .. } = &mut app.tabs[app.active].kind {
+        *doc = Some(DocumentId(9));
+    }
+    app.keyboard.focus_editor();
     app.dispatch(Command::MarkdownPreviewFullPane);
-    assert_eq!(app.active_editor_tab(), EditorTab::Pager);
 
-    send_key(&mut app, KeyCode::Char('z'), KeyModifiers::NONE);
+    send_key(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
 
-    assert_eq!(code_tab_text(&app), SYNC_DOC);
+    assert_eq!(saved_docs(&backend), vec![DocumentId(9)]);
+}
+
+#[test]
+fn a_merge_conflict_outranks_the_full_pane_preview_for_keys_and_paste() {
+    let mut rig = markdown_rig("a|b");
+    rig.app.dispatch(Command::MarkdownPreviewFullPane);
+    let idx = rig.app.active;
+    rig.app.tabs[idx].merge_conflict = Some(crate::tab::MergeConflictState::loading());
+
+    assert_eq!(rig.app.active_editor_tab(), EditorTab::Plain);
+    rig.app.handle_paste("x".to_owned());
+    assert_eq!(
+        rig.marked(),
+        "ax|b",
+        "the visible conflict editor takes the paste"
+    );
 }
 
 #[test]

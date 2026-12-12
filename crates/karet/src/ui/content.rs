@@ -107,7 +107,8 @@ pub(super) fn draw_pane_content(
                 );
             } else if let Some(preview) = tab.markdown_preview.as_mut().filter(|p| p.full_pane) {
                 // The preview fills the pane, so the source gets no rect at all: a
-                // click or wheel can never land on the hidden editor.
+                // click or wheel can never land on the hidden editor. A merge
+                // conflict outranks it, as `App::full_pane_preview_active` mirrors.
                 editor_rect = Rect::default();
                 markdown_preview_rect = area;
                 let source = (&**buffer, path.as_path(), tab.editor.scroll_line() as usize);

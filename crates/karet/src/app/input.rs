@@ -11,6 +11,7 @@ use crate::command::Command;
 use crate::keymap;
 use crate::keymap::Context;
 use crate::keymap::Focus;
+use crate::keymap::FocusTarget;
 use crate::keymap::KeyChord;
 use crate::keymap::Modal;
 use crate::keymap::Resolved;
@@ -317,6 +318,9 @@ impl App {
         match keymap::resolve(ctx, &self.pending) {
             Resolved::Command(command) => {
                 self.pending.clear();
+                if self.full_pane_preview_drops(key) {
+                    return;
+                }
                 let command = self.keyboard_command(command);
                 self.dispatch(command);
             },
@@ -331,6 +335,14 @@ impl App {
                 let plain = !key
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
+                // A full-pane preview hides its source: an unbound key must never
+                // become text in it, and only the editor's Save still reaches it.
+                if self.full_pane_preview_active() {
+                    if !mid_sequence {
+                        self.full_pane_preview_editor_key(key);
+                    }
+                    return;
+                }
                 // The Seam view's query box takes raw characters, which its own layer
                 // cannot express — every printable key would need a binding.
                 if !mid_sequence && plain && self.view == View::Editor && self.seam_query_focused()
@@ -354,6 +366,28 @@ impl App {
                     self.dispatch(Command::InsertChar(c));
                 }
             },
+        }
+    }
+
+    /// Whether a full-pane Markdown preview swallows `key` although the Pager layer
+    /// binds it. The pager's bare letters (`q` closes the tab, `[`/`]` step and `x`
+    /// marks changed files) are for read-only views: on a document the user is
+    /// writing, a stray `q` would close it. The pager's scroll keys still apply.
+    fn full_pane_preview_drops(&self, key: KeyEvent) -> bool {
+        self.full_pane_preview_active()
+            && matches!(key.code, KeyCode::Char(_))
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
+    }
+
+    /// Give a full-pane Markdown preview the one editor chord that does not edit the
+    /// hidden source: Save, so a dirty document can still be written from here.
+    fn full_pane_preview_editor_key(&mut self, key: KeyEvent) {
+        let ctx = Context::focus(FocusTarget::Editor);
+        if let Resolved::Command(Command::Save) = keymap::resolve(ctx, &[KeyChord::from_event(key)])
+        {
+            self.dispatch(Command::Save);
         }
     }
 
