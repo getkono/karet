@@ -198,6 +198,7 @@ static PALETTE: &[Command] = &[
     Command::CommitConsoleShow,
     Command::ScmRefresh,
     Command::MarkdownPreviewSide,
+    Command::MarkdownPreviewFullPane,
     Command::SplitRight,
     Command::SplitDown,
     Command::FocusNextPane,

@@ -187,6 +187,12 @@ tables, task lists and strikethrough, with fenced code highlighted and
 model through a curated subset; everything else is a deliberate non-goal recorded in
 [scope.md](scope.md#markdown-preview).
 
+`Markdown: Toggle Full-Pane Preview` (the expand button beside the eye) shows the
+preview across the whole pane, hiding the source; the arrows, Page Up/Down and
+Home/End scroll it, typing edits nothing, and the source stays scrolled to match.
+Pressing it again returns to the side-by-side split; the eye closes the preview from
+either layout.
+
 | HTML | Renders as |
 |---|---|
 | `b`/`strong`, `i`/`em`, `s`/`del`/`strike`, `code`/`kbd`/`tt`/`samp` | bold, italic, struck-through, inline code |

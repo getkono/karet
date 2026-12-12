@@ -115,6 +115,7 @@ command_ids! {
     DismissNotification => "dismissNotification",
     DismissAllNotifications => "dismissAllNotifications",
     MarkdownPreviewSide => "markdownPreviewSide",
+    MarkdownPreviewFullPane => "markdownPreviewFullPane",
     FormatMarkdownTables => "formatMarkdownTables",
     LatexBuildPreview => "latexBuildPreview",
     SplitRight => "splitRight",

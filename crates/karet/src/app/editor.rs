@@ -99,6 +99,10 @@ impl App {
             self.graph_scroll_to(target.max(0) as usize);
             return;
         }
+        if self.full_pane_preview_active() {
+            self.scroll_markdown_preview(delta);
+            return;
+        }
         let word_wrap = self.tabs.get(self.active).is_some_and(|tab| {
             tab.word_wrap(
                 self.settings
@@ -169,6 +173,10 @@ impl App {
 
     /// Jump to the top or bottom of the active tab.
     pub(super) fn scroll_edge(&mut self, top: bool) {
+        if self.full_pane_preview_active() {
+            self.set_markdown_preview_scroll(if top { 0 } else { usize::MAX });
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };

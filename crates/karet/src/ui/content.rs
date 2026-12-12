@@ -105,6 +105,15 @@ pub(super) fn draw_pane_content(
                     ctx,
                     hits,
                 );
+            } else if let Some(preview) = tab.markdown_preview.as_mut().filter(|p| p.full_pane) {
+                // The preview fills the pane, so the source gets no rect at all: a
+                // click or wheel can never land on the hidden editor.
+                editor_rect = Rect::default();
+                markdown_preview_rect = area;
+                let source = (&**buffer, path.as_path(), tab.editor.scroll_line() as usize);
+                let (links, region) = draw_editor_preview(f, ctx, area, source, preview, hits);
+                markdown_link_hits = links;
+                select_regions = vec![region];
             } else {
                 if tab.markdown_preview.is_some() && area.width >= 3 {
                     let columns = Layout::horizontal([
@@ -268,25 +277,9 @@ pub(super) fn draw_pane_content(
                 if let Some(preview) = tab.markdown_preview.as_mut()
                     && markdown_preview_rect.width > 0
                 {
-                    let (links, region) = draw_markdown_preview(
-                        f,
-                        theme,
-                        markdown_preview_rect,
-                        MarkdownPreviewRender {
-                            buffer,
-                            wrapped: &mut preview.wrapped,
-                            rendered: &mut preview.rendered,
-                            scroll: &mut preview.scroll,
-                            hover: ctx.markdown_link_hover,
-                            source: path,
-                            root: ctx.root,
-                            source_scroll: Some(tab.editor.scroll_line() as usize),
-                            env: ctx.preview,
-                            selection: ctx.selection,
-                        },
-                        hits,
-                        ScrollSurface::EditorPreview,
-                    );
+                    let source = (&**buffer, path.as_path(), tab.editor.scroll_line() as usize);
+                    let (links, region) =
+                        draw_editor_preview(f, ctx, markdown_preview_rect, source, preview, hits);
                     markdown_link_hits = links;
                     select_regions = vec![region];
                 }
@@ -313,6 +306,7 @@ pub(super) fn draw_pane_content(
                     source: path,
                     root: ctx.root,
                     source_scroll: None,
+                    free_scroll: false,
                     env: ctx.preview,
                     selection: ctx.selection,
                 },

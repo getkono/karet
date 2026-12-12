@@ -295,6 +295,101 @@ fn preview_state_is_not_copied_to_a_split_view() {
     );
 }
 
+fn full_pane(app: &App) -> Option<bool> {
+    app.tabs[app.active]
+        .markdown_preview
+        .as_ref()
+        .map(|preview| preview.full_pane)
+}
+
+#[test]
+fn full_pane_preview_fills_the_pane_and_gives_the_source_no_rect() {
+    let mut app = markdown_app(SYNC_DOC);
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(
+        full_pane(&app),
+        Some(true),
+        "opens straight into the full pane"
+    );
+    assert_eq!(app.keyboard.focus(), Focus::Editor);
+
+    let _ = screen(&mut app, 100, 12);
+
+    let preview = app.last_frame.markdown_preview_rect();
+    let editor = app.last_frame.editor_rect();
+    assert_eq!(editor.area(), 0, "the hidden source takes no clicks");
+    assert_eq!(preview.width, app.last_frame.main_rect.width);
+}
+
+#[test]
+fn full_pane_toggle_returns_to_the_split_and_the_eye_closes_either_layout() {
+    let mut app = rendered_preview_app();
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(full_pane(&app), Some(true), "the split widens in place");
+
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(full_pane(&app), Some(false));
+    let _ = screen(&mut app, 100, 12);
+    assert!(app.last_frame.editor_rect().width > 0);
+    assert!(app.last_frame.markdown_preview_rect().width > 0);
+
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    app.dispatch(Command::MarkdownPreviewSide);
+    assert_eq!(full_pane(&app), None);
+}
+
+#[test]
+fn full_pane_preview_is_a_no_op_on_a_non_markdown_tab() {
+    let mut app = app();
+    app.push_tab(text_tab("main.rs", "fn main() {}"));
+
+    app.dispatch(Command::MarkdownPreviewFullPane);
+
+    assert!(app.tabs[app.active].markdown_preview.is_none());
+    assert!(last_message(&app).is_some());
+}
+
+#[test]
+fn full_pane_preview_takes_pager_keys_so_typing_never_edits_the_hidden_source() {
+    let mut app = markdown_app(SYNC_DOC);
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(app.active_editor_tab(), EditorTab::Pager);
+
+    send_key(&mut app, KeyCode::Char('z'), KeyModifiers::NONE);
+
+    assert_eq!(code_tab_text(&app), SYNC_DOC);
+}
+
+#[test]
+fn full_pane_preview_scrolls_by_wrapped_row_and_carries_the_source_along() {
+    // One source line that wraps to many preview rows, then a heading after it.
+    let doc = format!("# a\n\n{}\n\n# b\n", "word ".repeat(200));
+    let mut app = markdown_app(&doc);
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    let _ = screen(&mut app, 100, 12);
+
+    app.dispatch(Command::ScrollDown);
+    app.dispatch(Command::ScrollDown);
+    app.dispatch(Command::ScrollDown);
+    let _ = screen(&mut app, 100, 12);
+    // Row 3 sits inside the paragraph, whose only anchor is its first row: beside
+    // the source the preview snaps back to that anchor, but full-pane it stays put.
+    assert_eq!(preview_scroll(&app), 3);
+    assert_eq!(
+        app.tabs[app.active].editor.scroll_line(),
+        2,
+        "the hidden source follows to the paragraph"
+    );
+
+    app.dispatch(Command::Bottom);
+    let _ = screen(&mut app, 100, 12);
+    assert_eq!(app.tabs[app.active].editor.scroll_line(), 4);
+
+    app.dispatch(Command::Top);
+    assert_eq!(preview_scroll(&app), 0);
+    assert_eq!(app.tabs[app.active].editor.scroll_line(), 0);
+}
+
 /// A standalone DOCX-style preview tab over `md`, with a wrapped model (standing
 /// in for the first draw) and an initial `scroll`.
 #[cfg(feature = "docx")]

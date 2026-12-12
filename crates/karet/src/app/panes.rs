@@ -183,6 +183,33 @@ impl App {
         self.keyboard.focus_editor();
     }
 
+    /// Toggle the active Markdown tab's preview between filling the whole pane and
+    /// sharing it with the source. With no preview open, this opens one already
+    /// filling the pane; the side toggle still closes the preview from either layout.
+    pub(super) fn toggle_markdown_preview_full_pane(&mut self) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if !tab.is_markdown() {
+            self.notify(
+                Report::Refusal,
+                NotificationKind::System,
+                "markdown preview: not a Markdown file",
+            );
+            return;
+        }
+        match tab.markdown_preview.as_mut() {
+            Some(preview) => preview.full_pane = !preview.full_pane,
+            None => {
+                tab.markdown_preview = Some(MarkdownPreviewState {
+                    full_pane: true,
+                    ..MarkdownPreviewState::default()
+                });
+            },
+        }
+        self.keyboard.focus_editor();
+    }
+
     /// Split the focused pane in `dir` via the keyboard, opening a second view of the
     /// active document (sharing its session document, with an independent cursor) in
     /// the new pane, which becomes focused.
