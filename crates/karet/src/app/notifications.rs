@@ -199,8 +199,12 @@ impl App {
         }
         // Once quitting, no further frame is drawn: carry what persists until
         // read (a failure or an alert) out to stderr instead. Transient tiers would
-        // have expired unread anyway.
-        if self.should_quit && matches!(tier, Report::Failure | Report::Alert) {
+        // have expired unread anyway. Identical lines print once, as the card they
+        // would have stacked into shows once.
+        if self.should_quit
+            && matches!(tier, Report::Failure | Report::Alert)
+            && !self.farewell.contains(&title)
+        {
             self.farewell.push(title.clone());
         }
         self.notifications.push(
@@ -278,6 +282,40 @@ impl App {
 mod tests {
 
     use super::*;
+    use crate::app::tests::support::app;
+    use crate::command::Command;
+
+    #[test]
+    fn repeated_failures_leave_one_card_that_one_dismiss_clears() {
+        let mut app = app();
+        for _ in 0..500 {
+            app.notify(Report::Failure, NotificationKind::Vcs, "blame: git error");
+        }
+        let cards: Vec<_> = app
+            .notifications
+            .cards()
+            .iter()
+            .map(|card| (card.notification.title.clone(), card.count))
+            .collect();
+        assert_eq!(cards, vec![("blame: git error".to_string(), 500)]);
+        app.dispatch(Command::DismissNotification);
+        assert!(app.notifications.is_empty());
+    }
+
+    #[test]
+    fn identical_farewell_lines_print_once() {
+        let mut app = app();
+        app.dispatch(Command::Quit);
+        assert!(app.should_quit);
+        for _ in 0..3 {
+            app.notify(Report::Failure, NotificationKind::Io, "write failed");
+            app.notify(Report::Alert, NotificationKind::System, "server crashed");
+        }
+        assert_eq!(
+            app.farewell,
+            vec!["write failed".to_owned(), "server crashed".to_owned()]
+        );
+    }
 
     #[test]
     fn failures_and_alerts_persist_while_refusals_and_outcomes_expire() {

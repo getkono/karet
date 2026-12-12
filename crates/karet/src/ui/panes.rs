@@ -605,9 +605,9 @@ pub(super) fn draw_toasts(
     if app.notifications.is_empty() {
         return;
     }
-    let notes = app.notifications.active();
+    let cards = app.notifications.cards();
     let toasts = Toasts {
-        notifications: &notes,
+        cards: &cards,
         theme,
         corner: Corner::BottomRight,
     };

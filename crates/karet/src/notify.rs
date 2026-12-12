@@ -5,17 +5,39 @@
 //! while keeping persistent errors until the user dismisses them. Expiry is pure with
 //! respect to an injected "now", so the event loop can drive it from a timer and the
 //! logic stays unit-testable.
+//!
+//! Identical untagged notifications stack: a repeat folds into the card already
+//! showing it, adding to that card's count instead of filling the stack with
+//! copies. The count lives here, not on [`Notification`], because it is a fact
+//! about what the user has been shown rather than about any one message.
 
 use std::time::Duration;
 use std::time::Instant;
 
 use karet_core::Notification;
 use karet_core::NotificationId;
+use karet_widgets::ToastCard;
 
-/// A live notification plus the instant it was accepted.
+/// A live notification, how many identical occurrences it stands for, and the
+/// instant of the latest one.
 struct Active {
     note: Notification,
-    created: Instant,
+    /// Expiry runs from here, so every repeat restarts it.
+    last: Instant,
+    /// Occurrences folded into this card; at least 1.
+    count: usize,
+}
+
+/// Whether `a` and `b` are the same message for stacking: every field the user
+/// can see or that governs the card's lifetime matches. The id is the center's
+/// own; the tag is excluded because tagged notifications replace rather than stack.
+fn same_message(a: &Notification, b: &Notification) -> bool {
+    a.severity == b.severity
+        && a.kind == b.kind
+        && a.title == b.title
+        && a.body == b.body
+        && a.timeout == b.timeout
+        && a.dismissable == b.dismissable
 }
 
 /// Owns the active notification stack (newest last).
@@ -26,16 +48,24 @@ pub(crate) struct NotificationCenter {
 }
 
 impl NotificationCenter {
-    /// The most notifications shown at once (matches the widget's cap).
-    const MAX_ACTIVE: usize = 5;
+    /// The most notifications shown at once: the widget's own cap, so the cards
+    /// [`Self::stack`] treats as hidden behind "+N more" are the ones it hides.
+    const MAX_ACTIVE: usize = karet_widgets::notify::MAX_ACTIVE;
 
     /// Accept `note`, assigning it a fresh [`NotificationId`], and return that id.
     ///
     /// A notification carrying a `tag` replaces any active notification with the same
-    /// tag (so a repeated condition updates in place instead of stacking). When the
-    /// active stack is full, the oldest *transient* notification is evicted — a
-    /// persistent error is never dropped to make room for a shorter-lived one.
+    /// tag (so a repeated condition updates in place instead of stacking). An
+    /// untagged one identical to an active untagged card (see [`same_message`])
+    /// folds into it instead: see [`Self::stack`]. When the active stack is full,
+    /// the oldest *transient* notification is evicted — a persistent error is never
+    /// dropped to make room for a shorter-lived one.
     pub(crate) fn push(&mut self, mut note: Notification, now: Instant) -> NotificationId {
+        if note.tag.is_none()
+            && let Some(id) = self.stack(&note, now)
+        {
+            return id;
+        }
         let id = NotificationId(self.next_id);
         self.next_id += 1;
         note.id = id;
@@ -50,8 +80,38 @@ impl NotificationCenter {
         {
             self.active.remove(pos);
         }
-        self.active.push(Active { note, created: now });
+        self.active.push(Active {
+            note,
+            last: now,
+            count: 1,
+        });
         id
+    }
+
+    /// Fold `note` into the active untagged card showing the same message, if one
+    /// exists, and return that card's id.
+    ///
+    /// The card counts one more occurrence and restarts its expiry from `now`. It
+    /// keeps its id, so a click aimed at it still lands, and its place, so two
+    /// alternating messages do not swap — unless it sits outside the newest
+    /// [`Self::MAX_ACTIVE`], hidden behind "+N more", where a repeat would go
+    /// unseen; then it moves to newest.
+    fn stack(&mut self, note: &Notification, now: Instant) -> Option<NotificationId> {
+        let pos = self
+            .active
+            .iter()
+            .position(|a| a.note.tag.is_none() && same_message(&a.note, note))?;
+        let hidden = pos < self.active.len().saturating_sub(Self::MAX_ACTIVE);
+        let card = if hidden {
+            let card = self.active.remove(pos);
+            self.active.push(card);
+            self.active.last_mut()?
+        } else {
+            self.active.get_mut(pos)?
+        };
+        card.count = card.count.saturating_add(1);
+        card.last = now;
+        Some(card.note.id)
     }
 
     /// Dismiss whatever card currently holds `tag`, if any.
@@ -83,7 +143,7 @@ impl NotificationCenter {
     pub(crate) fn expire(&mut self, now: Instant) -> bool {
         let before = self.active.len();
         self.active.retain(|a| match a.note.timeout {
-            Some(t) => now.duration_since(a.created) < t,
+            Some(t) => now.duration_since(a.last) < t,
             None => true,
         });
         self.active.len() != before
@@ -99,6 +159,18 @@ impl NotificationCenter {
         self.active.iter().rev().map(|a| &a.note).collect()
     }
 
+    /// The active cards with their occurrence counts, newest first (render order).
+    pub(crate) fn cards(&self) -> Vec<ToastCard<'_>> {
+        self.active
+            .iter()
+            .rev()
+            .map(|a| ToastCard {
+                notification: &a.note,
+                count: a.count,
+            })
+            .collect()
+    }
+
     /// The soonest instant at which [`expire`](Self::expire) would remove something,
     /// expressed as a delay from `now`. `None` when nothing is pending (the event
     /// loop then parks on its other sources rather than ticking).
@@ -108,7 +180,7 @@ impl NotificationCenter {
             .filter_map(|a| {
                 a.note
                     .timeout
-                    .map(|t| t.saturating_sub(now.duration_since(a.created)))
+                    .map(|t| t.saturating_sub(now.duration_since(a.last)))
             })
             .min()
     }
@@ -134,12 +206,28 @@ mod tests {
         }
     }
 
+    /// An untagged persistent error titled `title`.
+    fn titled(title: &str) -> Notification {
+        Notification {
+            title: title.to_string(),
+            ..note(None, None)
+        }
+    }
+
+    /// The active cards as `(title, count)`, newest first.
+    fn stack(c: &NotificationCenter) -> Vec<(String, usize)> {
+        c.cards()
+            .iter()
+            .map(|card| (card.notification.title.clone(), card.count))
+            .collect()
+    }
+
     #[test]
     fn ids_increase_monotonically() {
         let mut c = NotificationCenter::default();
         let now = Instant::now();
-        let a = c.push(note(None, None), now);
-        let b = c.push(note(None, None), now);
+        let a = c.push(titled("a"), now);
+        let b = c.push(titled("b"), now);
         assert_eq!(a, NotificationId(0));
         assert_eq!(b, NotificationId(1));
     }
@@ -174,8 +262,8 @@ mod tests {
         let mut c = NotificationCenter::default();
         let now = Instant::now();
         // Fill with persistent notifications.
-        for _ in 0..NotificationCenter::MAX_ACTIVE {
-            c.push(note(None, None), now);
+        for i in 0..NotificationCenter::MAX_ACTIVE {
+            c.push(titled(&i.to_string()), now);
         }
         // A transient arrival cannot displace a persistent; the stack grows past cap
         // only transiently and no persistent is lost.
@@ -190,12 +278,199 @@ mod tests {
     fn dismiss_and_dismiss_all() {
         let mut c = NotificationCenter::default();
         let now = Instant::now();
-        let id = c.push(note(None, None), now);
-        c.push(note(None, None), now);
+        let id = c.push(titled("a"), now);
+        c.push(titled("b"), now);
         c.dismiss(id);
         assert_eq!(c.active().len(), 1);
         c.dismiss_all();
         assert!(c.is_empty());
+    }
+
+    #[test]
+    fn five_hundred_identical_errors_are_one_card_one_dismiss_clears() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        for _ in 0..500 {
+            c.push(titled("blame failed"), now);
+        }
+        assert_eq!(stack(&c), vec![("blame failed".to_string(), 500)]);
+        c.dismiss_latest();
+        assert!(c.is_empty());
+    }
+
+    #[test]
+    fn a_repeat_keeps_the_cards_id() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        let first = c.push(titled("a"), now);
+        let again = c.push(titled("a"), now);
+        assert_eq!(first, again);
+        assert_eq!(c.active()[0].id, first);
+        // The next new card still draws a fresh id.
+        assert_eq!(c.push(titled("b"), now), NotificationId(1));
+    }
+
+    #[test]
+    fn alternating_messages_keep_their_places() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        for _ in 0..4 {
+            c.push(titled("a"), now);
+            c.push(titled("b"), now);
+        }
+        assert_eq!(stack(&c), vec![("b".to_string(), 4), ("a".to_string(), 4)]);
+    }
+
+    #[test]
+    fn a_repeat_restarts_the_expiry() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        let three = Some(Duration::from_secs(3));
+        c.push(note(None, three), start);
+        let repeat = start + Duration::from_secs(2);
+        c.push(note(None, three), repeat);
+        assert_eq!(c.next_deadline(repeat), three);
+        // Past the first occurrence's deadline, the card lives on.
+        assert!(!c.expire(start + Duration::from_secs(4)));
+        assert_eq!(stack(&c), vec![("t".to_string(), 2)]);
+        // It closes three seconds after its last occurrence.
+        assert!(c.expire(repeat + Duration::from_secs(3)));
+        assert!(c.is_empty());
+    }
+
+    #[test]
+    fn a_repeat_hidden_behind_more_moves_to_newest() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        let hidden = c.push(titled("old"), now);
+        for i in 0..NotificationCenter::MAX_ACTIVE {
+            c.push(titled(&i.to_string()), now);
+        }
+        assert_eq!(c.push(titled("old"), now), hidden);
+        assert_eq!(stack(&c)[0], ("old".to_string(), 2));
+        assert_eq!(c.cards().len(), NotificationCenter::MAX_ACTIVE + 1);
+    }
+
+    /// Whether the widget lays out a card for `id` in a screen with room for
+    /// every card it is willing to draw.
+    fn drawn(c: &NotificationCenter, id: NotificationId) -> bool {
+        let theme = karet_theme::Theme::dark();
+        let cards = c.cards();
+        let toasts = karet_widgets::Toasts {
+            cards: &cards,
+            theme: &theme,
+            corner: karet_widgets::Corner::BottomRight,
+        };
+        let area = ratatui::layout::Rect::new(0, 0, 120, 200);
+        toasts.layout(area).iter().any(|slot| slot.id == id)
+    }
+
+    #[test]
+    fn the_card_moved_into_view_is_the_one_the_widget_hid() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        let hidden = c.push(titled("old"), now);
+        let mut newest = hidden;
+        for i in 0..NotificationCenter::MAX_ACTIVE {
+            newest = c.push(titled(&i.to_string()), now);
+        }
+        let oldest_visible = c
+            .cards()
+            .get(NotificationCenter::MAX_ACTIVE - 1)
+            .map(|card| card.notification.id);
+        assert!(!drawn(&c, hidden), "the widget hides the oldest card");
+        assert!(drawn(&c, newest));
+        assert!(oldest_visible.is_some_and(|id| drawn(&c, id)));
+        c.push(titled("old"), now);
+        assert!(drawn(&c, hidden), "its repeat brings it back into view");
+    }
+
+    #[test]
+    fn a_visible_repeat_stays_put_in_a_full_stack() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        for i in 0..NotificationCenter::MAX_ACTIVE {
+            c.push(titled(&i.to_string()), now);
+        }
+        // "0" is the oldest card, still within the newest MAX_ACTIVE.
+        c.push(titled("0"), now);
+        assert_eq!(
+            stack(&c).last(),
+            Some(&("0".to_string(), 2)),
+            "a visible card keeps its place"
+        );
+    }
+
+    #[test]
+    fn a_repeat_after_dismissal_starts_again_at_one() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        let id = c.push(titled("a"), now);
+        c.push(titled("a"), now);
+        c.dismiss(id);
+        assert!(c.is_empty());
+        let fresh = c.push(titled("a"), now);
+        assert_ne!(fresh, id);
+        assert_eq!(stack(&c), vec![("a".to_string(), 1)]);
+
+        c.push(titled("a"), now);
+        c.dismiss_all();
+        c.push(titled("a"), now);
+        assert_eq!(stack(&c), vec![("a".to_string(), 1)]);
+    }
+
+    #[test]
+    fn tagged_cards_replace_and_never_count() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        let first = c.push(note(Some("vcs.status"), None), now);
+        let second = c.push(note(Some("vcs.status"), None), now);
+        assert_ne!(first, second, "a replacement is a new card");
+        assert_eq!(stack(&c), vec![("t".to_string(), 1)]);
+        // An untagged twin of a tagged card is its own card.
+        c.push(note(None, None), now);
+        assert_eq!(c.cards().len(), 2);
+        c.push(note(None, None), now);
+        assert_eq!(stack(&c), vec![("t".to_string(), 2), ("t".to_string(), 1)]);
+    }
+
+    #[test]
+    fn cards_differing_in_any_identity_field_stay_separate() {
+        let base = titled("same");
+        let variants = [
+            Notification {
+                severity: Severity::Warning,
+                ..base.clone()
+            },
+            Notification {
+                kind: NotificationKind::Io,
+                ..base.clone()
+            },
+            Notification {
+                title: "other".to_string(),
+                ..base.clone()
+            },
+            Notification {
+                body: Some("why".to_string()),
+                ..base.clone()
+            },
+            Notification {
+                timeout: Some(Duration::from_secs(3)),
+                ..base.clone()
+            },
+            Notification {
+                dismissable: false,
+                ..base.clone()
+            },
+        ];
+        for variant in variants {
+            let mut c = NotificationCenter::default();
+            let now = Instant::now();
+            c.push(base.clone(), now);
+            c.push(variant.clone(), now);
+            assert_eq!(c.cards().len(), 2, "{variant:?}");
+            assert!(c.cards().iter().all(|card| card.count == 1));
+        }
     }
 
     #[test]
