@@ -136,6 +136,7 @@ impl App {
             pending_history_picker: None,
             pending_blame: None,
             failed_blame: None,
+            blame_failure: crate::app::BlameFailure::default(),
             pending_pull_requests: None,
             pull_request_items: Vec::new(),
             pull_request_remote: None,

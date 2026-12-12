@@ -155,6 +155,7 @@ pub(crate) use select::SelectSurface;
 pub(crate) use select::SurfaceSelection;
 pub(crate) use spelling::SpellingPanel;
 pub(crate) use spelling::SpellingRow;
+pub(crate) use state::BlameFailure;
 use state::CloseRequest;
 pub(crate) use state::CommitInput;
 use state::ContextMenu;
@@ -317,6 +318,8 @@ pub struct App {
     pub(crate) pending_blame: Option<(RequestId, DocumentId, u64, u32)>,
     /// Failed blame anchor, suppressed until its inputs change.
     pub(crate) failed_blame: Option<(DocumentId, u64, u32)>,
+    /// Why inline blame last failed, kept until a blame attributes a line.
+    pub(crate) blame_failure: BlameFailure,
     /// Open-pull-request query currently filling the picker.
     pub(crate) pending_pull_requests: Option<RequestId>,
     /// Pull-request pages accumulated until GitHub has no next page.

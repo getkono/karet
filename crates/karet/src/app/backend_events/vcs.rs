@@ -245,7 +245,7 @@ impl App {
         doc: DocumentId,
         version: u64,
         line: u32,
-        attribution: Option<BlameAttribution>,
+        attribution: Result<Option<BlameAttribution>, String>,
     ) {
         let matches = self.pending_blame.as_ref().is_some_and(|pending| {
             Some(pending.0) == id && pending.1 == doc && pending.2 == version && pending.3 == line
@@ -253,6 +253,25 @@ impl App {
         if matches {
             self.pending_blame = None;
             self.failed_blame = None;
+            let attribution = match attribution {
+                // A line was attributed: the repository reads again.
+                Ok(Some(attribution)) => {
+                    self.blame_failure.clear();
+                    Some(attribution)
+                },
+                Ok(None) => None,
+                // Blame runs on every cursor move, so a failure shows nothing
+                // and raises nothing: it is logged once per distinct reason and
+                // kept for `Open Blame Details`. This anchor is not retried
+                // until the document, version, line or repository status moves.
+                Err(reason) => {
+                    if self.blame_failure.record(reason.clone()) {
+                        tracing::warn!(%reason, "inline blame unavailable");
+                    }
+                    self.failed_blame = Some((doc, version, line));
+                    return;
+                },
+            };
             let current = self.tabs.get(self.active).is_some_and(|tab| {
                 matches!(&tab.kind, TabKind::Code { doc: Some(active), buffer, .. }
                     if *active == doc

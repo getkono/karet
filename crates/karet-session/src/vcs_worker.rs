@@ -340,8 +340,12 @@ fn run(
             text,
             line,
             cancel,
-        } => match blame(blame_cache, root, doc, version, &path, &text, line) {
-            Ok(attribution) => events.emit_if_live(
+        } => {
+            // A failure answers as a blame result, never as a notification:
+            // blame runs on every cursor move, so an unreadable repository
+            // would otherwise raise one card per move.
+            let attribution = blame(blame_cache, root, doc, version, &path, &text, line);
+            events.emit_if_live(
                 Some(id),
                 &cancel,
                 Event::BlameResult {
@@ -350,10 +354,7 @@ fn run(
                     line,
                     attribution,
                 },
-            ),
-            Err(message) => {
-                events.emit_if_live(Some(id), &cancel, vcs_failure(format!("blame: {message}")));
-            },
+            );
         },
         VcsJob::LineChanges {
             id,

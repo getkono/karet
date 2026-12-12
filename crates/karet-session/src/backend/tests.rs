@@ -270,7 +270,7 @@ async fn repository_actions_and_blame_run_off_actor() -> TestResult {
     })
     .await?;
     assert!(
-        matches!(blamed, Some(BlameAttribution::Commit(_))),
+        matches!(blamed, Ok(Some(BlameAttribution::Commit(_)))),
         "{blamed:?}"
     );
 
@@ -287,12 +287,34 @@ async fn repository_actions_and_blame_run_off_actor() -> TestResult {
         matches!(
             unavailable,
             Event::BlameResult {
-                attribution: None,
+                attribution: Ok(None),
                 ..
             }
         ),
         "{unavailable:?}"
     );
+
+    // A blame for a version the buffer has moved past, or for a document the
+    // session does not know, is answered with no attribution rather than
+    // withdrawn: the client waits on it before asking for the newest line.
+    for (doc, version) in [(doc, version + 1), (DocumentId(u64::MAX), 0)] {
+        let blame = VcsCommand::Blame {
+            doc,
+            version,
+            line: 0,
+        };
+        let stale = answer(&backend, &mut events, blame, Some).await?;
+        assert!(
+            matches!(
+                &stale,
+                Event::BlameResult {
+                    attribution: Ok(None),
+                    ..
+                }
+            ),
+            "{stale:?}"
+        );
+    }
 
     let mut branch_options = CreateBranchOptions::default();
     branch_options.name = "feature".to_string();
