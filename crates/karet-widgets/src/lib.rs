@@ -34,6 +34,7 @@ pub mod choice;
 pub mod columns;
 pub mod completion;
 pub mod dialog;
+pub mod duration;
 pub mod file_tree;
 pub mod glyph;
 pub mod menu;
