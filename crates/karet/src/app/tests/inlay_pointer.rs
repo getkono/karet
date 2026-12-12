@@ -641,6 +641,124 @@ fn ctrl_click_on_a_hint_in_an_unfocused_split_focuses_it_and_follows() {
     let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
 }
 
+/// A set adopted while Ctrl rests on a part can hold another hint at the
+/// hovered index, painted elsewhere: the underline and the pointer's promise
+/// stay with the cells under the pointer, not with the index.
+///
+/// Falsified by: matching the hovered part to this frame's hits by
+/// `(doc, hint, part)` alone, which underlines the new hint on another line.
+#[test]
+fn an_adopted_set_moves_no_underline_to_another_hint_at_the_hovered_index() {
+    let vec = target("inlay-affordance-adopted");
+    let (backend, mut app) = painted_app(located_hint(&vec));
+    let ty = part_hit(&app, 1).expect("painted");
+    ctrl_rest_on(&mut app, ty);
+    assert!(underlined(&frame(&mut app, 100, 12), ty));
+
+    let elsewhere = InlayHint {
+        position: LineCol::new(1, 5),
+        ..located_hint(&vec)
+    };
+    adopt_fresh(&mut app, &backend, vec![elsewhere]);
+    let painted = frame(&mut app, 100, 12);
+    let moved = part_hit(&app, 1).expect("painted");
+    assert_ne!(moved.rect, ty.rect, "the new hint is on another line");
+    assert!(!any_underlined(&painted, moved), "the pointer is not on it");
+    assert_eq!(app.inlay_link_hovered(), None);
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+}
+
+/// A Ctrl+click waiting for the fresh set holds only until the user does
+/// something newer -- a key, another press, hiding the hints -- so the fresh
+/// set's arrival never moves the caret away from what came after.
+///
+/// Falsified by: removing the drop from `begin_inlay_key`, from the press in
+/// `update_inlay_hover`, or from `apply_inlay_visibility`: the fresh located
+/// hint is then followed.
+#[test]
+fn a_key_a_press_or_hiding_hints_drops_a_waiting_click() {
+    /// Something the user does while the click waits, given the clicked part.
+    type Interruption = fn(&mut App, InlayHintHit);
+    let vec = target("inlay-deferred-dropped");
+    let stale = InlayHint {
+        payload: Some("{\"data\":\"old\"}".to_owned()),
+        ..split_hint()
+    };
+    let interruptions: [(&str, Interruption); 3] = [
+        ("a key", |app, _| {
+            press(app, KeyCode::Esc, KeyModifiers::NONE)
+        }),
+        ("a press", |app, ty| {
+            app.handle_mouse(mouse(
+                MouseEventKind::Down(MouseButton::Left),
+                (ty.rect.x, ty.rect.y),
+                KeyModifiers::NONE,
+            ));
+        }),
+        ("hiding hints", |app, _| {
+            app.toggle_inlay_hints();
+            app.toggle_inlay_hints();
+        }),
+    ];
+    for (what, interrupt) in interruptions {
+        let (backend, mut app) = edited_after_paint(stale.clone());
+        let ty = part_hit(&app, 1).expect("painted");
+        ctrl_click(&mut app, ty);
+        assert!(app.inlay_ui.deferred.is_some(), "the click waits");
+        interrupt(&mut app, ty);
+        assert_eq!(app.inlay_ui.deferred, None, "{what} drops it");
+        adopt_fresh(&mut app, &backend, vec![located_hint(&vec)]);
+        assert_ne!(landed(&mut app).0, Some(vec.clone()), "{what}: no follow");
+    }
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+}
+
+/// Replace `selection` (or insert at `caret`) with `text`, as a keystroke
+/// would, wherever the caret is.
+fn edit_at(app: &mut App, caret: LineCol, selection: Option<Range>, text: &str) {
+    app.submit_edit(|_, _, _, base| {
+        Some(karet_editor::editing::insert(caret, selection, base, text))
+    });
+}
+
+/// A waiting click names its hint by position, carried across what is typed
+/// while it waits; an edit that removes the hint's anchor drops the click.
+///
+/// Falsified by: `shift_inlay_hints` leaving the waiting position alone (the
+/// fresh hint, pushed along by the typing, no longer matches it) or keeping
+/// it once its anchor is gone.
+#[test]
+fn a_waiting_click_moves_with_later_edits_and_goes_with_its_anchor() {
+    let vec = target("inlay-deferred-shifted");
+    let stale = InlayHint {
+        payload: Some("{\"data\":\"old\"}".to_owned()),
+        ..split_hint()
+    };
+    let (backend, mut app) = edited_after_paint(stale.clone());
+    let ty = part_hit(&app, 1).expect("painted");
+    ctrl_click(&mut app, ty);
+    edit_at(&mut app, LineCol::new(0, 0), None, "ab");
+    let waiting = app.inlay_ui.deferred.as_ref().map(|d| d.position);
+    assert_eq!(waiting, Some(LineCol::new(0, 7)), "pushed along");
+    let pushed = InlayHint {
+        position: LineCol::new(0, 7),
+        ..located_hint(&vec)
+    };
+    adopt_fresh(&mut app, &backend, vec![pushed]);
+    assert_eq!(landed(&mut app), (Some(vec.clone()), LineCol::new(1, 4)));
+    let _ = std::fs::remove_dir_all(vec.parent().unwrap_or(&vec));
+
+    let (_, mut app) = edited_after_paint(stale);
+    let ty = part_hit(&app, 1).expect("painted");
+    ctrl_click(&mut app, ty);
+    let around_anchor = Range {
+        start: LineCol::new(0, 4),
+        end: LineCol::new(1, 0),
+    };
+    edit_at(&mut app, around_anchor.start, Some(around_anchor), "");
+    assert_eq!(app.inlay_ui.deferred, None, "its anchor is gone");
+}
+
 fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     app.handle_key(KeyEvent::new(code, modifiers));
 }

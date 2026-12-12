@@ -226,8 +226,16 @@ impl App {
 
     /// The hovered part, when Ctrl or Super is held and a click on it would
     /// lead somewhere: what the underline and the pointer shape promise.
+    ///
+    /// Only while the last frame still paints that part in the cells it was
+    /// hovered in: a set adopted since may hold another hint at the same
+    /// index, elsewhere, and the promise is about the cells under the
+    /// pointer, not the index.
     pub(crate) fn inlay_link_hovered(&self) -> Option<InlayHintHit> {
-        let hit = self.inlay_ui.hovered.filter(|_| self.inlay_ui.ctrl_held)?;
+        let hit = self
+            .inlay_ui
+            .hovered
+            .filter(|hit| self.inlay_ui.ctrl_held && self.inlay_ui.hits.contains(hit))?;
         self.docs
             .inlay_hints
             .get(&hit.doc)?

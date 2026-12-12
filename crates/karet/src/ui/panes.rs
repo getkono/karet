@@ -285,17 +285,11 @@ pub(super) fn draw_panes(
 ///
 /// Laid over what the editor painted rather than drawn by it: the part's cells
 /// are this frame's hit region for it, so no editor API is needed, and the
-/// underline keeps each cell's own colour.
+/// underline keeps each cell's own colour. Called once this frame's hits are
+/// recorded, so `inlay_link_hovered` only names a part this frame painted in
+/// the cells it was hovered in.
 fn underline_inlay_link(f: &mut Frame, app: &App) {
-    let Some(hovered) = app.inlay_link_hovered() else {
-        return;
-    };
-    // This frame's cells, not the ones the pointer was tested against.
-    let Some(hit) =
-        app.inlay_ui.hits.iter().find(|hit| {
-            hit.doc == hovered.doc && hit.hint == hovered.hint && hit.part == hovered.part
-        })
-    else {
+    let Some(hit) = app.inlay_link_hovered() else {
         return;
     };
     f.buffer_mut().set_style(
