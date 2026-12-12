@@ -84,6 +84,16 @@ impl Saturated {
             .document_changed(Some("rust"), &self.path, &buffer, None);
     }
 
+    /// Open another Rust document beside the saturated one, routed to its slot.
+    fn open(&mut self, name: &str) {
+        let path = crate::lsp::absolute_path(&Path::new("/tmp").join(name));
+        let _ = self
+            .manager
+            .document_opened(Some("rust"), Some("rust"), &path, 1, || {
+                "fn opened() {}".into()
+            });
+    }
+
     /// How many "behind on this file" reports have been raised since last asked.
     fn reports(&mut self) -> usize {
         let mut count = 0;
@@ -144,6 +154,32 @@ async fn an_outage_after_the_queue_recovers_is_reported_again() -> TestResult {
         queue.reports(),
         1,
         "an outage after the queue recovered was not reported"
+    );
+    Ok(())
+}
+
+/// Opening documents against a queue that stays nearly full is reported once,
+/// just as editing them is: `didOpen` shares the recovery rule.
+///
+/// Falsified by: clearing `sync_failure_reported` on every successful send in
+/// `LspManager::document_opened`. The open that slips through after one slot
+/// frees then re-arms the report, and the next refused open raises it again.
+#[tokio::test]
+async fn opening_documents_against_a_nearly_full_queue_is_reported_once() -> TestResult {
+    let mut queue = Saturated::new()?;
+    queue.open("refused.rs");
+    assert_eq!(queue.reports(), 1, "a refused didOpen was not reported");
+
+    for round in 0..8 {
+        // The task frees one slot: the next open lands, the one after is refused.
+        queue.drain(1);
+        queue.open(&format!("landed_{round}.rs"));
+        queue.open(&format!("refused_{round}.rs"));
+    }
+    assert_eq!(
+        queue.reports(),
+        0,
+        "the same outage was reported again after a didOpen slipped through"
     );
     Ok(())
 }
