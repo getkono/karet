@@ -28,6 +28,16 @@ struct Active {
     count: usize,
 }
 
+impl Active {
+    /// How long until this card closes by itself as of `now`; `None` for a card
+    /// that waits to be dismissed.
+    fn remaining(&self, now: Instant) -> Option<Duration> {
+        self.note
+            .timeout
+            .map(|t| t.saturating_sub(now.saturating_duration_since(self.last)))
+    }
+}
+
 /// Whether `a` and `b` are the same message for stacking: every field the user
 /// can see or that governs the card's lifetime matches. The id is the center's
 /// own; the tag is excluded because tagged notifications replace rather than stack.
@@ -159,14 +169,17 @@ impl NotificationCenter {
         self.active.iter().rev().map(|a| &a.note).collect()
     }
 
-    /// The active cards with their occurrence counts, newest first (render order).
-    pub(crate) fn cards(&self) -> Vec<ToastCard<'_>> {
+    /// The active cards with their occurrence counts, ages and time left as of
+    /// `now`, newest first (render order).
+    pub(crate) fn cards(&self, now: Instant) -> Vec<ToastCard<'_>> {
         self.active
             .iter()
             .rev()
             .map(|a| ToastCard {
                 notification: &a.note,
                 count: a.count,
+                age: now.saturating_duration_since(a.last),
+                remaining: a.remaining(now),
             })
             .collect()
     }
@@ -216,7 +229,7 @@ mod tests {
 
     /// The active cards as `(title, count)`, newest first.
     fn stack(c: &NotificationCenter) -> Vec<(String, usize)> {
-        c.cards()
+        c.cards(Instant::now())
             .iter()
             .map(|card| (card.notification.title.clone(), card.count))
             .collect()
@@ -339,6 +352,33 @@ mod tests {
     }
 
     #[test]
+    fn cards_age_from_their_latest_occurrence_and_count_down_their_timeout() {
+        let mut c = NotificationCenter::default();
+        let start = Instant::now();
+        let three = Some(Duration::from_secs(3));
+        c.push(note(None, three), start);
+        c.push(titled("persistent"), start);
+        c.push(note(None, three), start + Duration::from_secs(1));
+        let at = start + Duration::from_millis(2_500);
+        let cards: Vec<_> = c
+            .cards(at)
+            .iter()
+            .map(|card| (card.notification.title.clone(), card.age, card.remaining))
+            .collect();
+        assert_eq!(
+            cards,
+            vec![
+                ("persistent".to_string(), Duration::from_millis(2_500), None),
+                (
+                    "t".to_string(),
+                    Duration::from_millis(1_500),
+                    Some(Duration::from_millis(1_500))
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn a_repeat_hidden_behind_more_moves_to_newest() {
         let mut c = NotificationCenter::default();
         let now = Instant::now();
@@ -348,14 +388,17 @@ mod tests {
         }
         assert_eq!(c.push(titled("old"), now), hidden);
         assert_eq!(stack(&c)[0], ("old".to_string(), 2));
-        assert_eq!(c.cards().len(), NotificationCenter::MAX_ACTIVE + 1);
+        assert_eq!(
+            c.cards(Instant::now()).len(),
+            NotificationCenter::MAX_ACTIVE + 1
+        );
     }
 
     /// Whether the widget lays out a card for `id` in a screen with room for
     /// every card it is willing to draw.
     fn drawn(c: &NotificationCenter, id: NotificationId) -> bool {
         let theme = karet_theme::Theme::dark();
-        let cards = c.cards();
+        let cards = c.cards(Instant::now());
         let toasts = karet_widgets::Toasts {
             cards: &cards,
             theme: &theme,
@@ -375,7 +418,7 @@ mod tests {
             newest = c.push(titled(&i.to_string()), now);
         }
         let oldest_visible = c
-            .cards()
+            .cards(Instant::now())
             .get(NotificationCenter::MAX_ACTIVE - 1)
             .map(|card| card.notification.id);
         assert!(!drawn(&c, hidden), "the widget hides the oldest card");
@@ -429,7 +472,7 @@ mod tests {
         assert_eq!(stack(&c), vec![("t".to_string(), 1)]);
         // An untagged twin of a tagged card is its own card.
         c.push(note(None, None), now);
-        assert_eq!(c.cards().len(), 2);
+        assert_eq!(c.cards(Instant::now()).len(), 2);
         c.push(note(None, None), now);
         assert_eq!(stack(&c), vec![("t".to_string(), 2), ("t".to_string(), 1)]);
     }
@@ -468,8 +511,8 @@ mod tests {
             let now = Instant::now();
             c.push(base.clone(), now);
             c.push(variant.clone(), now);
-            assert_eq!(c.cards().len(), 2, "{variant:?}");
-            assert!(c.cards().iter().all(|card| card.count == 1));
+            assert_eq!(c.cards(Instant::now()).len(), 2, "{variant:?}");
+            assert!(c.cards(Instant::now()).iter().all(|card| card.count == 1));
         }
     }
 

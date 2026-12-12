@@ -293,7 +293,7 @@ mod tests {
         }
         let cards: Vec<_> = app
             .notifications
-            .cards()
+            .cards(Instant::now())
             .iter()
             .map(|card| (card.notification.title.clone(), card.count))
             .collect();
