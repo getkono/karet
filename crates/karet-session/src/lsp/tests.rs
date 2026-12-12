@@ -602,4 +602,5 @@ mod routing_tests;
 mod selection_range_tests;
 mod semantic_token_tests;
 mod server_double;
+mod sync_failure_tests;
 mod window_tests;
