@@ -165,6 +165,7 @@ impl Session {
     /// drives [`Session::handle`]/[`Session::handle_fs_event`], so it runs
     /// concurrently with the first frame instead of blocking it.
     pub(crate) fn start(&mut self) {
+        self.warn_unreadable_repository();
         // Seed the client with the initial status; it buffers until the UI reads it.
         self.emit_vcs_status(None);
         // Probe the commit-message agent now, so the client can show a resolved,
@@ -185,5 +186,34 @@ impl Session {
                 },
             },
         );
+    }
+
+    /// Say once, at start, why source control is missing when the first root
+    /// lies in a repository that could not be read.
+    ///
+    /// [`Session::new`] treats any discovery failure as "no repository", which
+    /// is right for a directory outside one but silent for a repository gix
+    /// cannot open (an unsupported object format, unreadable configuration):
+    /// Source Control, gutter markers, history and blame would all be missing
+    /// with nothing saying why. Discovery is not retried during the session,
+    /// so this is the one place the reason surfaces.
+    fn warn_unreadable_repository(&self) {
+        if self.vcs.is_some() {
+            return;
+        }
+        let Some(root) = self.config.roots.first() else {
+            return;
+        };
+        match Repository::discover(root) {
+            Ok(_) | Err(VcsError::NotARepository) => {},
+            Err(error) => self.emit(
+                None,
+                Event::Notification {
+                    severity: Severity::Warning,
+                    kind: NotificationKind::Vcs,
+                    message: format!("source control is unavailable: {error}"),
+                },
+            ),
+        }
     }
 }
