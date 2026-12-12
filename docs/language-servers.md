@@ -315,6 +315,15 @@ What the client declares at the handshake is kept to what it honours:
   pointer on a hint, or Ctrl+clicking one of its label parts, sends
   `inlayHint/resolve` with the hint exactly as the server sent it, and the
   tooltip shows, or the click goes where the part leads, once it is filled in.
+  Holding Ctrl (or Super) over a part that has a location underlines it and
+  shows a pointer cursor, in the focused split only; a part still unresolved
+  is underlined once the resolve the hover sent brings its location. A
+  server keys what it defers to the document version it answered for, so a
+  hint set carried across an edit is never resolved from: a Ctrl+click on one
+  of its parts waits for the fresh set asked for once the edit pauses, then
+  follows the hint at the same place with the same label, and is dropped
+  silently when no such hint comes back, or when a key or another click comes
+  first.
 - `textDocument.codeLens`, without dynamic registration (its options carry a
   `resolveProvider` flag karet would drop) and without
   `workspace.codeLens.refreshSupport`. A lens the server sends untitled is
