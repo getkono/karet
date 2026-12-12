@@ -56,8 +56,11 @@ const MIN_WIDTH: u16 = 16;
 const MARGIN_X: u16 = 1;
 const MARGIN_Y: u16 = 1;
 const GAP: u16 = 1;
-/// The most cards drawn at once; extras are summarized by a `+N more` line.
-const MAX_ACTIVE: usize = 5;
+/// The most cards [`Toasts`] draws at once; extras are summarized by a `+N more`
+/// line. A consumer that needs to know which of its cards are hidden behind that
+/// line (e.g. to move a repeat of one into view) reads this cap rather than
+/// keeping its own copy.
+pub const MAX_ACTIVE: usize = 5;
 
 /// The `×N` count's widest form; larger counts saturate to it.
 const COUNT_CAP: usize = 999;

@@ -48,8 +48,9 @@ pub(crate) struct NotificationCenter {
 }
 
 impl NotificationCenter {
-    /// The most notifications shown at once (matches the widget's cap).
-    const MAX_ACTIVE: usize = 5;
+    /// The most notifications shown at once: the widget's own cap, so the cards
+    /// [`Self::stack`] treats as hidden behind "+N more" are the ones it hides.
+    const MAX_ACTIVE: usize = karet_widgets::notify::MAX_ACTIVE;
 
     /// Accept `note`, assigning it a fresh [`NotificationId`], and return that id.
     ///
@@ -348,6 +349,40 @@ mod tests {
         assert_eq!(c.push(titled("old"), now), hidden);
         assert_eq!(stack(&c)[0], ("old".to_string(), 2));
         assert_eq!(c.cards().len(), NotificationCenter::MAX_ACTIVE + 1);
+    }
+
+    /// Whether the widget lays out a card for `id` in a screen with room for
+    /// every card it is willing to draw.
+    fn drawn(c: &NotificationCenter, id: NotificationId) -> bool {
+        let theme = karet_theme::Theme::dark();
+        let cards = c.cards();
+        let toasts = karet_widgets::Toasts {
+            cards: &cards,
+            theme: &theme,
+            corner: karet_widgets::Corner::BottomRight,
+        };
+        let area = ratatui::layout::Rect::new(0, 0, 120, 200);
+        toasts.layout(area).iter().any(|slot| slot.id == id)
+    }
+
+    #[test]
+    fn the_card_moved_into_view_is_the_one_the_widget_hid() {
+        let mut c = NotificationCenter::default();
+        let now = Instant::now();
+        let hidden = c.push(titled("old"), now);
+        let mut newest = hidden;
+        for i in 0..NotificationCenter::MAX_ACTIVE {
+            newest = c.push(titled(&i.to_string()), now);
+        }
+        let oldest_visible = c
+            .cards()
+            .get(NotificationCenter::MAX_ACTIVE - 1)
+            .map(|card| card.notification.id);
+        assert!(!drawn(&c, hidden), "the widget hides the oldest card");
+        assert!(drawn(&c, newest));
+        assert!(oldest_visible.is_some_and(|id| drawn(&c, id)));
+        c.push(titled("old"), now);
+        assert!(drawn(&c, hidden), "its repeat brings it back into view");
     }
 
     #[test]
