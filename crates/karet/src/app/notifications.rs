@@ -228,7 +228,9 @@ impl App {
     /// card would vanish mid-download and leave the user with no sign anything is
     /// happening. `NotificationCenter::push` replaces any active card sharing this
     /// `tag`, so progress updates in place rather than stacking, and the eventual
-    /// success or failure supersedes it under the same tag.
+    /// success or failure supersedes it under the same tag. An update keeps the
+    /// card's id, place and start time (`NotificationCenter::push_progress`), so
+    /// the card's age reads as how long the operation has been running.
     pub(super) fn notify_progress(
         &mut self,
         kind: NotificationKind,
@@ -236,7 +238,7 @@ impl App {
         title: impl Into<String>,
         body: Option<String>,
     ) {
-        self.notifications.push(
+        self.notifications.push_progress(
             Notification {
                 id: NotificationId(0),
                 severity: Severity::Information,
@@ -293,7 +295,7 @@ mod tests {
         }
         let cards: Vec<_> = app
             .notifications
-            .cards()
+            .cards(Instant::now())
             .iter()
             .map(|card| (card.notification.title.clone(), card.count))
             .collect();

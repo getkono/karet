@@ -93,18 +93,20 @@ fn a_download_with_no_declared_size_reports_bytes_rather_than_a_made_up_percent(
 }
 
 #[test]
-fn a_running_install_adds_no_idle_repaint() {
+fn a_running_install_adds_no_busy_repaint() {
     let backend = Arc::new(RecordingBackend::new());
     let mut app = app();
     app.backend = Some(backend.clone());
     assert!(app.next_wake().is_none());
     app.begin_language_server_install(LanguageServerId::Texlab);
-    // The card is repainted by progress events, not by a clock. Registering a
-    // frame-interval wake here would repaint identical output forever, since
-    // nothing on the timer path rebuilds the card.
+    // The card's progress is repainted by progress events, not by a clock. Its
+    // age ticks once a second; a frame-interval wake here would repaint
+    // identical output many times a second, since nothing on the timer path
+    // rebuilds the card.
+    let wait = app.next_wake();
     assert!(
-        app.next_wake().is_none(),
-        "a download must not put the loop into a busy repaint"
+        wait.is_some_and(|wait| wait > std::time::Duration::from_millis(500)),
+        "a download must not put the loop into a busy repaint: {wait:?}"
     );
 }
 

@@ -605,7 +605,7 @@ pub(super) fn draw_toasts(
     if app.notifications.is_empty() {
         return;
     }
-    let cards = app.notifications.cards();
+    let cards = app.notifications.cards(std::time::Instant::now());
     let toasts = Toasts {
         cards: &cards,
         theme,
