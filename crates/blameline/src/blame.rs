@@ -164,13 +164,39 @@ fn map_discover(e: gix::discover::Error) -> BlameError {
             | U::NoMatchingCeilingDir
             | U::NoTrustedGitRepository { .. },
         ) => BlameError::NotARepository,
-        other => BlameError::Git(other.to_string()),
+        other => to_git(other),
     }
 }
 
-/// Map any displayable error into [`BlameError::Git`].
-fn to_git<E: std::fmt::Display>(e: E) -> BlameError {
-    BlameError::Git(e.to_string())
+/// Map any error into [`BlameError::Git`], keeping its whole [`source`] chain.
+///
+/// [`source`]: std::error::Error::source
+fn to_git<E: Into<Box<dyn std::error::Error + Send + Sync>>>(e: E) -> BlameError {
+    let error: Box<dyn std::error::Error + Send + Sync> = e.into();
+    BlameError::Git(error_chain(&*error))
+}
+
+/// `error`'s message followed by each of its [`source`]s, joined with `": "`.
+///
+/// `gix` keeps the actionable cause in the source: a repository using an
+/// unsupported object format reports only "failed to load the git
+/// configuration" at the top, and the key at fault one level down. A source
+/// whose text the message already includes (an error that formats its own
+/// cause) is skipped rather than repeated.
+///
+/// [`source`]: std::error::Error::source
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let part = cause.to_string();
+        if !part.is_empty() && !text.contains(&part) {
+            text.push_str(": ");
+            text.push_str(&part);
+        }
+        source = cause.source();
+    }
+    text
 }
 
 #[cfg(test)]
@@ -198,6 +224,52 @@ mod tests {
         let hunks = [(5u32, 1u32, 9u32), (0, 2, 8), (2, 3, 8)];
         let groups = group_consecutive(&hunks);
         assert_eq!(groups, vec![(0, 4, 8), (5, 5, 9)]);
+    }
+
+    /// An error whose message may or may not already include its source's text.
+    #[derive(Debug)]
+    struct Layer {
+        message: &'static str,
+        source: Option<Box<Layer>>,
+    }
+
+    impl std::fmt::Display for Layer {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Layer {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source
+                .as_deref()
+                .map(|s| s as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    /// The `to_git` text of an error made of `messages`, outermost first.
+    fn chain_text(messages: &[&'static str]) -> Option<String> {
+        let error = messages.iter().rev().fold(None, |source, message| {
+            Some(Box::new(Layer { message, source }))
+        })?;
+        match to_git(*error) {
+            BlameError::Git(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn git_errors_join_their_sources_without_repeating_one() {
+        assert_eq!(
+            chain_text(&["outer", "middle", "the key"]).as_deref(),
+            Some("outer: middle: the key")
+        );
+        // A message that already formats its cause does not repeat it, and an
+        // empty source adds nothing.
+        assert_eq!(
+            chain_text(&["outer: middle", "middle", "", "root"]).as_deref(),
+            Some("outer: middle: root")
+        );
     }
 
     #[test]
