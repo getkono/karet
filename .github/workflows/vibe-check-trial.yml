@@ -20,4 +20,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Workaround, not part of the trial: on a cold runner vibe-check v0.2.0-rc.1
+      # probes `cargo --version` for several checks at once, and the concurrent
+      # rustup installs of the rust-toolchain.toml components race ("could not
+      # rename 'downloaded' file"). Installing the pinned toolchain first, as
+      # ci.yml does, leaves nothing to race over.
+      - name: Install pinned toolchain
+        run: rustup toolchain install --profile minimal
       - uses: getkono/vibe-check@decf322ee2615905e007f62b74ebf421f0c61968 # v0.2.0-rc.1
