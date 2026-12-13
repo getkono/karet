@@ -1,5 +1,6 @@
 # vibe-check configuration, mirroring what .github/workflows/ci.yml checks
-# today (`mise run verify`, `mise run feature-subsets`, and the convco job).
+# today (`mise run verify`, `mise run feature-subsets`, the convco job, and the
+# msrv job).
 # Every key is documented by `vibe-check schema`. Checks the existing CI does
 # not run are turned off here so the side-by-side comparison is like for like.
 version = 1
@@ -12,7 +13,11 @@ features = "all"
 docs = false          # CI does not build rustdoc with warnings denied
 deny = false          # no deny.toml; CI does not run cargo-deny
 advisories = false    # CI does not run an advisory scan
-msrv = false          # CI builds only on the pinned toolchain, not rust-version
+# Nearest match to the msrv job, not an exact one: vibe-check runs `cargo hack
+# check --rust-version` over every workspace crate with default features,
+# whereas `mise run msrv` checks only the published crates, with all features,
+# against Cargo.lock and a fresh MSRV-aware resolution.
+msrv = true
 semver = false        # CI does not run cargo-semver-checks
 powerset = false      # CI tests hand-picked feature subsets, not the powerset
 coverage = 0          # coverage: cargo llvm-cov runs in CI with no threshold
