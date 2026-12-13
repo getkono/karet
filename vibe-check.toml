@@ -1,0 +1,27 @@
+# vibe-check configuration, mirroring what .github/workflows/ci.yml checks
+# today (`mise run verify`, `mise run feature-subsets`, and the convco job).
+# Every key is documented by `vibe-check schema`. Checks the existing CI does
+# not run are turned off here so the side-by-side comparison is like for like.
+version = 1
+
+[rust]
+fmt = true            # format-check
+clippy = true         # lint: clippy --workspace --all-targets --all-features -D warnings
+test = "cargo"        # test: cargo test --workspace --all-features (not nextest)
+features = "all"
+docs = false          # CI does not build rustdoc with warnings denied
+deny = false          # no deny.toml; CI does not run cargo-deny
+advisories = false    # CI does not run an advisory scan
+msrv = false          # CI builds only on the pinned toolchain, not rust-version
+semver = false        # CI does not run cargo-semver-checks
+powerset = false      # CI tests hand-picked feature subsets, not the powerset
+coverage = 0          # coverage: cargo llvm-cov runs in CI with no threshold
+unused-deps = false
+
+[repo]
+commits = "conventional"  # the `commits` job runs convco on the PR range
+actions = []              # CI runs neither actionlint nor zizmor
+shell = []                # CI does not run shellcheck
+toml = "none"             # CI does not check TOML formatting
+typos = false             # CI does not spell-check
+deps = "none"             # CI does not scan dependencies for vulnerabilities
