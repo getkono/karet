@@ -19,20 +19,18 @@ dependency footprint, and none of them drags an editor in with it.
 
 ## Install
 
-**mise** ([mise-en-place](https://mise.jdx.dev)) — the released binary: no clone, no Rust
-toolchain, no C compiler. karet is not in mise's registry, so name the `github` backend:
+**[mise](https://mise.jdx.dev)**
 
 ```bash
-mise use -g github:getkono/karet            # latest release, on PATH
-mise use -g github:getkono/karet@X.Y.Z      # or pin a release version
+mise use -g github:getkono/karet            # latest release
+mise use -g github:getkono/karet@X.Y.Z      # a pinned release
 ```
 
-`mise use -g github:getkono/karet@latest` moves a pinned install up again. To install karet
-for one project rather than globally, put it in that repository's `mise.toml`:
+or per project, in `mise.toml`:
 
 ```toml
 [tools]
-"github:getkono/karet" = "latest"   # or a release version, to pin it
+"github:getkono/karet" = "latest"
 ```
 
 **Homebrew**
@@ -41,107 +39,47 @@ for one project rather than globally, put it in that repository's `mise.toml`:
 brew install getkono/tap/karet
 ```
 
-**Prebuilt binaries** — every [release](https://github.com/getkono/karet/releases)
-attaches a tarball per target, each holding a single `karet` executable:
+**Prebuilt binaries** for macOS and Linux (static musl) are attached to every
+[release](https://github.com/getkono/karet/releases). There is no Windows build;
+build from source there.
 
-| Platform | Asset |
-| --- | --- |
-| macOS (Apple silicon) | `karet-aarch64-apple-darwin.tar.gz` |
-| macOS (Intel) | `karet-x86_64-apple-darwin.tar.gz` |
-| Linux (aarch64, musl) | `karet-aarch64-unknown-linux-musl.tar.gz` |
-| Linux (x86_64, musl) | `karet-x86_64-unknown-linux-musl.tar.gz` |
-
-The Linux builds are static musl binaries and run on glibc distributions too. No Windows
-binary is prebuilt — build from source there.
-
-**From source** — no clone needed for this either; needs Rust 1.92+ and a C compiler
-(tree-sitter and its grammars compile vendored C):
+**From source** (Rust 1.92+ and a C compiler):
 
 ```bash
 cargo install --git https://github.com/getkono/karet --locked karet
 ```
 
-The app is not published to crates.io — only the `karet-*` libraries are — so there is no
-`cargo install karet`; the `--git` form above is its equivalent. Name the `karet` package
-explicitly, because the workspace holds three binary targets, and keep `--locked` so the
-build uses the committed `Cargo.lock` — the exact dependency set `mise run verify` gates.
+karet wants a modern terminal (kitty keyboard protocol, kitty graphics for images);
+`karet --doctor` reports what yours supports. `karet --install-desktop` adds a desktop
+launcher.
 
-karet expects a modern terminal (the kitty keyboard protocol, and kitty graphics for
-inline images). Check yours, and see what degrades:
+## Usage
 
 ```bash
-karet --doctor
+karet                  # the current directory
+karet path/to/repo     # a workspace
+karet src/main.rs      # a single file
 ```
 
-`karet --install-desktop` adds a per-user launcher — an XDG `.desktop` entry on
-Linux, a `~/Applications/karet.app` bundle on macOS, a Start-Menu entry on Windows
-10/11 — and `--uninstall-desktop` removes it again.
+`karet --help` lists every flag. The automation flags (`--capture`, `--seam-query`,
+`--command`, …) are unstable.
 
-## Getting started
-
-```bash
-karet                  # open the current directory
-karet path/to/repo     # open a workspace
-karet src/main.rs      # open a single file
-```
-
-karet opens an Explorer-first shell rooted at the given path. A file opens directly;
-a git repository's changes fill the Source Control panel as the backend reports them.
-A path outside a repository is fine — you just get no Source Control.
-
-### Startup flags
-
-| Flag | What it does |
-| --- | --- |
-| `--view <editor\|github>` | Top-level view to start in |
-| `--startup-panel <explorer\|search\|source-control\|none>` | Sidebar panel at startup, overriding `workbench.startupPanel` |
-| `--focus <sidebar\|editor>` | Where focus lands once startup is done |
-| `--open <PATH>` | Open an extra file as a tab (repeatable) |
-| `--preview <PATH>` | Open one preview tab without moving focus |
-| `--icons <nerd\|unicode\|ascii>` | Icon style; also read from `KARET_ICONS`. Defaults to Nerd Font glyphs — pass `unicode` or `ascii` if your font lacks them |
-| `--no-syntax` | Disable syntax highlighting (`NO_COLOR` does the same) |
-| `--doctor` | Print terminal-capability diagnostics and exit |
-| `--log` | Print the paths of existing log files and exit |
-
-### Keys worth knowing
-
-Every binding lives in one table (`crates/karet/src/keymap/bindings.rs`) and follows
-VS Code where VS Code has an answer.
+Bindings follow VS Code. The essentials:
 
 | Key | Action |
 | --- | --- |
-| `Ctrl+Shift+P` / `F1` | Command palette (`F1` for terminals that swallow the chord) |
-| `Ctrl+P` | Quick open (recently opened files first; `name:LINE[:COL]` opens a file there; type `@` to list the file's symbols, `#` to search the workspace's, `:` to go to a line) |
-| `Ctrl+Shift+O` | Go to a symbol in the active file (quick open's `@` mode) |
-| `Ctrl+T` | Go to a symbol anywhere in the workspace, as the language server finds it (quick open's `#` mode) |
-| `Ctrl+G` | Go to a line (`LINE[:COL]`) in the active file (quick open's `:` mode) |
-| `Ctrl+R` | Open a recent workspace |
-| `Ctrl+B` / `Ctrl+K O` | Toggle the sidebar / the outline |
-| `Ctrl+1`…`Ctrl+8` | Explorer, Search, Source Control, Spelling, Todos, Debug, Problems, Hierarchy (the last call or type hierarchy, while there is one) |
-| `F8` / `Shift+F8` | Next / previous problem in the file |
+| `Ctrl+Shift+P` / `F1` | Command palette |
+| `Ctrl+P` | Quick open (`@` symbols, `#` workspace symbols, `:` line) |
+| `Ctrl+B` | Toggle the sidebar |
+| `Ctrl+1`…`Ctrl+8` | Explorer, Search, Source Control, Spelling, Todos, Debug, Problems, Hierarchy |
 | `Ctrl+F` / `Ctrl+Shift+F` | Find in file / search the workspace |
-| `Ctrl+\` / `Ctrl+K Ctrl+\` | Split right / split down |
-| `Ctrl+K Z` / `Ctrl+K M` | Zen Mode (hide the sidebar, outline, view switcher, and status bar) / maximise the focused pane |
-| `Ctrl+Tab` / `Ctrl+W` | Next tab / close tab |
-| `Ctrl+K 1/2` | Switch top-level view (Editor / GitHub) |
-| `Ctrl+K S` / `Ctrl+K V` | Seam view / Markdown preview to the side |
+| `Ctrl+\` | Split right |
+| `Ctrl+K S` / `Ctrl+K V` | Seam view / Markdown preview |
 | `F5` / `F9` | Start debugging / toggle breakpoint |
-| ``Ctrl+` `` / ``Ctrl+Shift+` `` | Toggle the integrated terminal / start another terminal (shells start in the workspace root) |
+| ``Ctrl+` `` | Toggle the terminal |
 | `Ctrl+Q` | Quit |
 
-In a diff, `\` toggles inline versus side-by-side, `]` / `[` move between changed
-files, and `s` / `u` stage and unstage the hunk under the caret.
-
-### Scripting
-
-A few flags exist for automation and view capture rather than for hands:
-`--goto PATH[:LINE[:COL]]`, `--diff OLD NEW`, `--split PATH`, `--command NAME` (runs a
-palette command by title or slug), `--seam-query QUERY` (prints JSON and exits without
-entering the TUI), `--seam-report` and `--seam-call-tree FUNCTION` (a call-structure
-report, or one function's call tree, as Markdown or JSON), and `--capture` (renders one
-frame to stdout as truecolor ANSI).
-Each is an **unstable automation surface**: the behaviour and output shape may change
-between major versions without notice.
+Everything else is in the command palette, with its binding.
 
 ## What you get
 
@@ -222,7 +160,7 @@ just surface area — a crate must **earn its existence** through real standalon
 one best backend** (tree-sitter for syntax), and the quality floor is
 **non-negotiable**.
 
-Fourteen `karet-*` crates carry a published API, all of them on crates.io today:
+Published to crates.io:
 
 | Crate | Scope |
 | --- | --- |
@@ -241,11 +179,7 @@ Fourteen `karet-*` crates carry a published API, all of them on crates.io today:
 | [`karet-editor`](crates/karet-editor) | The editor widget: gutter, folds, sticky scroll, multi-caret |
 | [`karet-fileview`](crates/karet-fileview) | Read-only file views: hex, terminal image, placeholder |
 
-The rest of the workspace — the session backend, widget toolkit, seam index, process
-supervisor, FS watcher, fuzzy matcher, and the markdown, notebook, DOCX, CBOR, DAP,
-GitHub, and graph engines — is `publish = false` for now.
-[`AGENTS.md`](AGENTS.md) carries the full crate table and the reasoning behind each
-line above.
+The other `karet-*` crates are `publish = false`.
 
 [`blameline`](crates/blameline) is the deliberate exception: a standalone semantic
 git-blame library on its own SemVer line, not `karet`-branded and with no `karet`
@@ -253,71 +187,17 @@ coupling in its public API. See [its README](crates/blameline/README.md).
 
 ## Development
 
-**Prerequisites**
-
-- [Rust (rustup)](https://rustup.rs) — the latest stable (`rust-toolchain.toml`
-  names the `stable` channel), plus `nightly` with `rustfmt` for formatting
-- A C compiler — tree-sitter grammars compile vendored C
-- [mise](https://mise.jdx.dev) — task runner and tool manager
-- [hk](https://hk.jdx.dev), [pkl](https://pkl-lang.org), and
-  [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) — installed by
-  `mise install`
+Requires [rustup](https://rustup.rs) (stable, plus nightly `rustfmt`), a C compiler,
+and [mise](https://mise.jdx.dev).
 
 ```bash
-mise install        # provision the tools in mise.toml
-hk install          # activate the git hooks
-cargo build
-cargo run -- .      # run karet against this repo
+mise install        # tools, including hk
+hk install          # git hooks
+cargo run -- .
 ```
 
-Three commands share the word *install* and mean different things: `mise install`
-provisions the tools above, `mise run install` builds *this checkout* into your path
-(`cargo install --path crates/karet --locked`), and `mise use -g github:getkono/karet` — the
-one in [Install](#install) — fetches a released binary and needs no checkout at all.
-
-**Tasks**
-
-| Command | Description |
-| --- | --- |
-| `mise run test` | `cargo test --workspace --all-features` |
-| `mise run format` / `format-check` | rustfmt on the latest nightly |
-| `mise run lint` / `lint-fix` | Clippy, denying warnings |
-| `mise run file-lines` | Enforce the 800-code-line ceiling per `.rs` file |
-| `mise run build-lean` | Build the app and `karet-fileview` across feature subsets, and test the app with no default features |
-| `mise run feature-subsets` | Test the grammar-less, single-grammar and headless configurations (run by CI after `verify`) |
-| `mise run msrv` | Check the published crates on the MSRV, against `Cargo.lock` and a fresh MSRV-aware resolution (run by CI) |
-| `mise run coverage` | Generate `lcov.info` and print the summary |
-| `mise run verify` | **The merge gate** — the whole chain below, in order |
-| `mise run install` | `cargo install --path crates/karet --locked` — this checkout onto your path |
-| `mise run svg` | Recapture the README hero image |
-
-`mise run verify` is one composite task, run identically by CI and the pre-push hook
-so the two cannot drift: `file-lines` → `publish-closure` → `publish-ready` →
-`format-check` → `lint` → `test` → `build-lean` → `coverage`.
-
-**Quality floor.** Every `pub` item is documented (`missing_docs`); no
-`unwrap`/`expect`/`panic!` in library code — errors surface through `thiserror` types.
-The app opts out of the docs lint. Tests live in-file under `#[cfg(test)] mod tests`;
-headless engines carry the bulk of the coverage and widget crates render-test into a
-ratatui `Buffer`. Coverage is a signal, not a merge gate. The per-crate
-[testing policy](AGENTS.md#testing-policy) has the details.
-
-**The hero image** is a real frame, not a drawing. `mise run svg` builds `karet`, runs
-it with `--capture` against a throwaway demo repository, and converts the ANSI grid
-into `assets/karet.svg`. Pinned content, branch, and commit dates plus an empty
-environment make it byte-identical on every run — see `scripts/gen-svg.sh`.
-
-**Git hooks** ([hk](https://hk.jdx.dev)): pre-commit checks the file-line ceiling and
-auto-fixes formatting and Clippy on staged Rust; pre-push runs `mise run verify`;
-commit-msg validates [Conventional Commits](https://www.conventionalcommits.org) with
-[convco](https://convco.github.io), exempting merges and reverts in progress.
-
-**CI** runs the Conventional Commits check on pull requests, then `mise run verify`
-plus a grammar feature-subset `cargo check`, and uploads `lcov.info`. Pull requests
-stacked on another feature branch are covered too.
-
-**MSRV** is Rust 1.92 (the workspace `rust-version`); CI's `msrv` job checks the
-published crates build on it.
+`mise tasks` lists the tasks. `mise run verify` is the merge gate, run by both CI
+and the pre-push hook. Conventions are in [`AGENTS.md`](AGENTS.md).
 
 ## Versioning and releases
 
@@ -337,5 +217,4 @@ open-source and publicly available.
 
 ## License
 
-Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your
-option.
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
