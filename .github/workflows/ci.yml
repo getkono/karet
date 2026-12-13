@@ -94,5 +94,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: msrv-${{ steps.msrv.outputs.version }}
+      # `--skip-tools`: the task needs only cargo and jq. Without it mise first
+      # builds every `[tools]` entry from crates.io (cargo-mutants, tokei, …),
+      # which is slow and has timed out this job.
       - name: Check on the MSRV
-        run: mise run msrv
+        run: mise run --skip-tools msrv
