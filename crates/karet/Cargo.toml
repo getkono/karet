@@ -3,7 +3,9 @@ name        = "karet"
 description = "A VS Code–parity TUI code editor built from the karet-* toolkit."
 version.workspace      = true
 edition.workspace      = true
-rust-version.workspace = true
+# Above the workspace floor: the default `aicommit` feature pulls in
+# aicommit-core 0.2, which requires 1.94. The published libraries keep 1.92.
+rust-version = "1.94"
 authors.workspace      = true
 license.workspace      = true
 repository.workspace   = true

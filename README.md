@@ -43,7 +43,7 @@ brew install getkono/tap/karet
 [release](https://github.com/getkono/karet/releases). There is no Windows build;
 build from source there.
 
-**From source** (Rust 1.92+ and a C compiler):
+**From source** (Rust 1.94+ and a C compiler):
 
 ```bash
 cargo install --git https://github.com/getkono/karet --locked karet
