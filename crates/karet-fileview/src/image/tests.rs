@@ -83,7 +83,14 @@ fn gamut_decodes_all_supported_formats_to_the_shared_rgba_model() {
         assert_eq!((image.width(), image.height()), (2, 2));
         assert_eq!(image.rgba.len(), 16);
         if is_jpeg(encoded) {
-            assert!(image.rgba.chunks_exact(4).all(|pixel| pixel[3] == 255));
+            assert!(
+                image
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|&[.., alpha]| alpha == 255)
+            );
         }
     }
 }

@@ -200,8 +200,10 @@ fn quote(doc: &Doc, p: LineCol, q: char, inner: bool) -> Option<Span> {
     }
     let at = p.col as usize;
     let pairs: Vec<(usize, usize)> = quotes
-        .chunks_exact(2)
-        .filter_map(|pair| Some((*pair.first()?, *pair.get(1)?)))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[open, close]| (open, close))
         .collect();
     let (open, close) = pairs
         .iter()

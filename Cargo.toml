@@ -19,7 +19,6 @@ rust-version = "1.92"                  # edition 2024 needs 1.85; pinned deps (g
 authors      = ["Justin Chung"]
 license      = "MIT OR Apache-2.0"
 repository   = "https://github.com/getkono/karet"
-homepage     = "https://github.com/getkono/karet"
 readme       = "README.md"
 keywords     = ["tui", "editor", "ratatui", "terminal"]
 categories   = ["text-editors", "command-line-utilities"]
@@ -298,6 +297,9 @@ expect_used   = "warn"
 panic         = "warn"
 todo          = "warn"       # a stub in library code needs a justified #[allow]
 unimplemented = "warn"
+# Lists of line ranges (`Vec<RangeInclusive<u32>>`) are a core model here, so a
+# one-element `vec![a..=b]` is the intended value, not a range to collect.
+single_range_in_vec_init = "allow"
 
 # Slim dev/test debuginfo so target/ stays small under fast iteration (`test`
 # inherits `dev`, package overrides included). Workspace crates (xtask too) keep

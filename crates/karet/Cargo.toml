@@ -7,7 +7,6 @@ rust-version.workspace = true
 authors.workspace      = true
 license.workspace      = true
 repository.workspace   = true
-homepage.workspace     = true
 readme = "README.md"
 keywords.workspace     = true
 categories.workspace   = true
@@ -120,4 +119,6 @@ gix.workspace = true
 # The application is intentionally NOT a stable-API library, so it does not inherit
 # the strict workspace library lints (`[lints] workspace = true` is omitted): it may
 # use unwrap/expect/anyhow freely. clippy's defaults still apply, enforced via
-# `-D warnings` in CI.
+# `-D warnings` in CI. The empty table states that opt-out to cargo (its
+# `missing_lints_inheritance` lint).
+[lints]
