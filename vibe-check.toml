@@ -30,3 +30,44 @@ shell = []                # CI does not run shellcheck
 toml = "none"             # CI does not check TOML formatting
 typos = false             # CI does not spell-check
 deps = "none"             # CI does not scan dependencies for vulnerabilities
+
+# The ci.yml gates vibe-check has no builtin for. vibe-check runs no arbitrary
+# commands, but a freshness check fails when its command exits non-zero as well
+# as when it leaves a diff, so these run the same mise tasks ci.yml does.
+# Freshness checks run one at a time after every other check, which is slower
+# than ci.yml, where they share one job.
+[[repo.freshness]]
+name = "file-lines"
+# xtask shells out to tokei; `--skip-tools` would leave it uninstalled. The
+# version matches the `cargo:tokei` pin in mise.toml, as a prebuilt binary.
+command = ["mise", "x", "aqua:XAMPPRocky/tokei@12.1.2", "--", "mise", "run", "--skip-tools", "file-lines"]
+
+[[repo.freshness]]
+name = "publish-closure"
+command = ["mise", "run", "--skip-tools", "publish-closure"]
+
+[[repo.freshness]]
+name = "publish-ready"
+command = ["mise", "run", "--skip-tools", "publish-ready"]
+
+# rust.fmt in rc.1 runs the stable rustfmt, which ignores rustfmt.toml's
+# nightly-only import options. Rewriting with the nightly rustfmt, as
+# `mise run format` does, leaves a diff wherever format-check would fail.
+[[repo.freshness]]
+name = "format-nightly"
+command = ["mise", "run", "--skip-tools", "format"]
+
+[[repo.freshness]]
+name = "build-lean"
+command = ["mise", "run", "--skip-tools", "build-lean"]
+
+[[repo.freshness]]
+name = "feature-subsets"
+command = ["mise", "run", "--skip-tools", "feature-subsets"]
+
+# rust.msrv checks every crate at its own rust-version, locked only. The msrv
+# job checks the published crates with all features, against Cargo.lock and a
+# fresh MSRV-aware resolution; the task restores Cargo.lock when it is done.
+[[repo.freshness]]
+name = "msrv"
+command = ["mise", "run", "--skip-tools", "msrv"]

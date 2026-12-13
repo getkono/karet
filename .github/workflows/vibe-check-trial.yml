@@ -27,4 +27,12 @@ jobs:
       # toolchain first, as ci.yml does, leaves nothing to race over.
       - name: Install toolchain
         run: rustup toolchain install --profile minimal
+      # Also a workaround: the format-nightly and msrv freshness checks in
+      # vibe-check.toml run `cargo +nightly` and `cargo +<rust-version>`, which
+      # vibe-check rc.1 does not provision. Installed as ci.yml installs them.
+      - name: Install the nightly rustfmt and the MSRV toolchain
+        run: |
+          rustup toolchain install --profile minimal --component rustfmt nightly
+          msrv=$(cargo metadata --no-deps --format-version 1 | jq -r '[.packages[] | select(.publish == null) | .rust_version] | unique | .[0]')
+          rustup toolchain install --profile minimal "$msrv"
       - uses: getkono/vibe-check@decf322ee2615905e007f62b74ebf421f0c61968 # v0.2.0-rc.1
