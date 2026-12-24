@@ -828,6 +828,48 @@ mod tests {
         }
     }
 
+    /// Each is a style sheet the parser applies to class `c` in a way easily misread.
+    #[test]
+    fn a_reference_in_a_style_sheet_counts_however_it_is_written() {
+        for sheet in [
+            ".c{fill:%}",
+            // Only the text of a style sheet is part of it.
+            ".c<!-- .z -->{fill:%}",
+            ".c<a> .z</a>{fill:%}",
+            // A selector ends at a slash.
+            ".c/ .z{fill:%}",
+            // An `@` without a name is skipped alone.
+            "@ .c, .y;.z{fill:%}",
+            // What looks like the second rule is a string in the first.
+            ".c{x:f(');y:'}.z{';w:f(');fill:%}",
+            // The statement ends in its string, and the next string holds a brace.
+            "@import ';.c,.y[y='{x:f('');y:z}.z{fill:%}",
+        ] {
+            let styled = |length: usize| {
+                let mut body = String::new();
+                let mut fill = "red".to_owned();
+                for link in 0..length {
+                    let sheet = sheet.replace(".c", &format!(".c{link}"));
+                    body.push_str(&format!(
+                        r#"<style>{}</style><pattern id="p{link}" width="10" height="10" patternUnits="userSpaceOnUse"><rect class="c{link}" width="10" height="10"/></pattern>"#,
+                        sheet.replace('%', &fill)
+                    ));
+                    fill = format!("url(#p{link})");
+                }
+                document(&format!(
+                    r#"{body}<rect width="10" height="10" fill="{fill}"/>"#
+                ))
+            };
+            let red = Some([255, 0, 0, 255]);
+            assert_eq!(drawn(&styled(3), (10, 10), (5, 5)), red, "{sheet}");
+            let chain = depth::measure(&styled(300));
+            assert!(
+                chain.is_some_and(|depth| depth >= 600),
+                "{chain:?}: {sheet}"
+            );
+        }
+    }
+
     #[test]
     fn an_embedded_documents_depth_adds_to_the_one_around_it() {
         let around = |image: &str, chain: &str| chain.replace("</svg>", &format!("{image}</svg>"));

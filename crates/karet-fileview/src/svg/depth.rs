@@ -357,8 +357,9 @@ struct Selector {
 impl Selector {
     fn read(text: &str) -> Self {
         let mut selector = Self::default();
-        // Attribute selectors and functions, or no selector at all.
-        if text.contains(['[', '(', '"', '\'', '@']) {
+        // Attribute selectors and functions, no selector at all, or one that the parser
+        // ends early, at a slash.
+        if text.contains(['[', '(', '"', '\'', '@', '/']) {
             return selector;
         }
         // The last part says what the element itself is like, the others what is around.
@@ -401,7 +402,9 @@ fn style_rules(document: &Document<'_>) -> Vec<Rule> {
         if style.tag_name().name() != "style" {
             continue;
         }
-        let sheet: String = style.children().filter_map(|child| child.text()).collect();
+        // Comments have a text too, but the parser joins what is around them.
+        let texts = style.children().filter(Node::is_text);
+        let sheet: String = texts.filter_map(|child| child.text()).collect();
         match plain_rules(&sheet) {
             Some(plain) => rules.extend(plain),
             // Whatever it says may be for any element.
@@ -420,29 +423,23 @@ fn plain_rules(sheet: &str) -> Option<Vec<Rule>> {
     if sheet.contains("/*") || sheet.contains('\\') {
         return None;
     }
-    let closed = |text: &str| {
-        let count = |wanted: char| text.matches(wanted).count();
-        let (single, double) = (count('\''), count('"'));
-        !text.contains(['{', '}'])
-            && (single == 0 || double == 0)
-            && (single + double) % 2 == 0
-            && count('(') == count(')')
-    };
     let mut rules = Vec::new();
     let mut rest = sheet;
     while let Some((selectors, after)) = rest.split_once('{') {
         let (declarations, after) = after.split_once('}').unwrap_or((after, ""));
-        if !closed(selectors) || !closed(declarations) {
-            return None;
-        }
         rest = after;
-        // Statements such as `@import` end without a block.
+        // Statements such as `@import` end without a block, at the first semicolon even
+        // if it is in a string. Without a name the parser takes the rest for a selector.
         let mut selectors = selectors.trim_ascii_start();
         while let Some((_, after)) = selectors
             .strip_prefix('@')
+            .filter(|statement| statement.starts_with(|c: char| c.is_ascii_alphabetic()))
             .and_then(|statement| statement.split_once(';'))
         {
             selectors = after.trim_ascii_start();
+        }
+        if !closed(selectors) || !closed(declarations) {
+            return None;
         }
         rules.push(Rule {
             selectors: selectors.split(',').map(Selector::read).collect(),
@@ -450,6 +447,24 @@ fn plain_rules(sheet: &str) -> Option<Vec<Rule>> {
         });
     }
     Some(rules)
+}
+
+/// Whether the parser, reading `text` up to the brace after it, takes that brace for one:
+/// no other is in `text`, and every string and every function's argument ends there. An
+/// argument ends at the first closing parenthesis, and a quote in it opens no string.
+fn closed(text: &str) -> bool {
+    if text.contains(['{', '}']) {
+        return false;
+    }
+    let mut rest = text;
+    while let Some((at, opening)) = rest.char_indices().find(|(_, c)| "('\"".contains(*c)) {
+        let closing = if opening == '(' { ')' } else { opening };
+        let Some((_, after)) = rest[at + 1..].split_once(closing) else {
+            return false;
+        };
+        rest = after;
+    }
+    true
 }
 
 #[cfg(test)]
@@ -637,12 +652,16 @@ mod tests {
         let count = |sheet: &str| plain_rules(sheet).map(|rules| rules.len());
         assert_eq!(count(".a{fill:red}.b , c{}"), Some(2));
         assert_eq!(count("@import 'x'; @import 'y'; .a{fill:red"), Some(1));
+        assert_eq!(count(".a{x:url('a)');y:\"it's\"}.b{}"), None);
+        assert_eq!(count(".a{x:url('a');y:\"it's\"}.b{}"), Some(2));
         for sheet in [
             ".a{x:'} b {';fill:url(#p)}",
             ".a{/*} b {*/fill:url(#p)}",
             ".a{x:url(} b {);fill:url(#p)}",
             r#".a{y:'"';x:"} b {";fill:url(#p)}"#,
             r".a{x:''} b {';fill:url(#p)}",
+            // The quote in the argument opens no string, so the last one does.
+            ".a{x:f(');y:'}.b{';z:f(');fill:url(#p)}",
             "@media screen { .a { fill:url(#p) } }",
         ] {
             assert!(count(sheet).is_none(), "{sheet}");
