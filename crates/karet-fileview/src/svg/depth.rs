@@ -8,6 +8,9 @@
 //! [`measure`] counts the levels along the deepest such path. It never counts fewer than
 //! there are, but may count more: where the exact answer depends on how the parser
 //! reads a style sheet or breaks a cycle of references, it takes the worst case.
+//!
+//! The parser also recurses along a CSS selector. That is no deeper level of the
+//! document, but takes stack on top of one, so a long selector counts as some.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -29,6 +32,14 @@ const MAX_EXPANDED: u32 = 1024;
 /// stays far below it; it bounds the time and memory one made to exhaust them takes.
 const MAX_TESTS: usize = 1_000_000;
 
+/// How many steps along a selector take no more stack than a level may. One part of it
+/// takes about 330 bytes in a build without optimization.
+const STEPS_PER_LEVEL: u32 = 32;
+
+/// How many steps a comment inside a selector counts for: about 2.6 KiB, and as much for
+/// the space before it.
+const COMMENT_STEPS: u32 = 16;
+
 /// How many levels deep `source` is, or `None` if it is not well-formed XML.
 pub(super) fn measure(source: &str) -> Option<u32> {
     // As usvg parses it.
@@ -37,7 +48,10 @@ pub(super) fn measure(source: &str) -> Option<u32> {
         ..ParsingOptions::default()
     };
     let document = Document::parse_with_options(source, options).ok()?;
-    Some(References::read(&document, &style_rules(&document)).depth())
+    let rules = style_rules(&document);
+    let steps = rules.iter().map(|rule| rule.steps).max();
+    let depth = References::read(&document, &rules).depth();
+    Some(depth.saturating_add(steps.unwrap_or_default() / STEPS_PER_LEVEL))
 }
 
 /// An edge of a graph: whatever goes `from` one node `to` the other goes at most `levels`
@@ -358,6 +372,8 @@ fn url_ids(text: &str) -> impl Iterator<Item = &str> {
 /// A rule of a style sheet: the declarations, and which elements they may be for.
 struct Rule {
     selectors: Vec<Selector>,
+    /// How many the longest selector takes to read or match, at most.
+    steps: u32,
     declarations: String,
 }
 
@@ -490,6 +506,7 @@ fn style_rules(document: &Document<'_>) -> Vec<Rule> {
             // Whatever it says may be for any element.
             None => rules.push(Rule {
                 selectors: vec![Selector::default()],
+                steps: steps(&sheet),
                 declarations: sheet,
             }),
         }
@@ -521,12 +538,31 @@ fn plain_rules(sheet: &str) -> Option<Vec<Rule>> {
         if !closed(selectors) || !closed(declarations) {
             return None;
         }
+        // A comma in a string or an argument does not end a selector.
+        let longest = if selectors.contains(['"', '\'', '(']) {
+            steps(selectors)
+        } else {
+            selectors.split(',').map(steps).max().unwrap_or_default()
+        };
         rules.push(Rule {
             selectors: selectors.split(',').map(Selector::read).collect(),
+            steps: longest,
             declarations: declarations.to_owned(),
         });
     }
     Some(rules)
+}
+
+/// The most calls deep the parser goes along any selector in `text`: one for each part,
+/// which something always separates from the one before it, and those for each comment.
+fn steps(text: &str) -> u32 {
+    let between = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '+');
+    let parts = text.split(between).filter(|part| !part.is_empty()).count();
+    let comments = text.matches("/*").count();
+    let count = |steps| u32::try_from(steps).unwrap_or(u32::MAX);
+    count(comments)
+        .saturating_mul(COMMENT_STEPS)
+        .saturating_add(count(parts))
 }
 
 /// Whether the parser, reading `text` up to the brace after it, takes that brace for one:
@@ -761,6 +797,21 @@ mod tests {
         // The pattern is followed whether its rule was tested or not.
         assert_eq!(levels_with(""), 7);
         assert_eq!(levels_with(&rules), 7);
+    }
+
+    #[test]
+    fn a_long_selector_counts_as_levels() {
+        let styled = |selectors: &str| levels(&format!("<style>{selectors}{{x:y}}</style>"));
+        let short = styled(".a, g &gt; .b");
+        assert_eq!(short, 2);
+        for combinator in [" ", "+", " &gt; ", "\n+\t"] {
+            let selector = format!("a{}", format!("{combinator}b").repeat(3200));
+            assert_eq!(styled(&selector), short + 100, "{combinator:?}");
+        }
+        // Many are not long, unless the commas between them may be part of one.
+        assert_eq!(styled(&format!("a{}", ", b".repeat(3200))), short);
+        assert!(styled(&format!("a{}", " [a=',']".repeat(3200))) >= short + 100);
+        assert!(styled(&format!("a{} b", "/**/".repeat(200))) >= short + 100);
     }
 
     #[test]

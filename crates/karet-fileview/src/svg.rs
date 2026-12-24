@@ -14,7 +14,8 @@
 //! shapes, at the size asked for, reach so far that the renderer's arithmetic overflows,
 //! one that needs more memory than any real picture does, and one whose elements nest,
 //! or refer to each other, more than [`MAX_DEPTH`] deep. The renderer aborts on all
-//! three, which no caller could catch.
+//! three, which no caller could catch, as the parser does on an endless CSS selector,
+//! which counts towards that depth.
 //!
 //! Both steps can take a while for a large document, so an interactive caller runs
 //! them off its UI thread. They recurse into the document, and so does dropping an
@@ -60,7 +61,8 @@ const MAX_LINE_REACH: f32 = 16_777_216.0;
 
 /// The most levels deep a document may be. A level is an element inside another, or a
 /// step to an element that another is drawn with: its pattern, clip path, mask, filter,
-/// marker or `use` target. The levels of an SVG image embedded in it add to its own.
+/// marker or `use` target. The levels of an SVG image embedded in it add to its own, and
+/// so do some for a style sheet with a CSS selector of 32 parts or more: one for every 32.
 pub const MAX_DEPTH: u32 = 4096;
 
 /// The stack a thread needs to parse, draw and drop any document up to [`MAX_DEPTH`]
@@ -87,7 +89,7 @@ pub enum SvgError {
     #[error("the embedded images are too large")]
     EmbeddedTooLarge,
     /// The document is more than [`MAX_DEPTH`] levels deep.
-    #[error("elements nest or refer to each other too deeply to be drawn")]
+    #[error("elements nest or refer to each other too deeply, or a CSS selector is too long")]
     TooDeep,
     /// The size asked for is zero, or more than [`MAX_PIXELS`].
     #[error("cannot draw at {0}×{1} pixels")]
@@ -867,6 +869,35 @@ mod tests {
                 chain.is_some_and(|depth| depth >= 600),
                 "{chain:?}: {sheet}"
             );
+        }
+    }
+
+    #[test]
+    fn a_long_selector_is_matched_up_to_the_limit_and_refused_past_it() {
+        // Each part matches one more of the elements before the last.
+        let parts = |count: usize| {
+            document(&format!(
+                r#"<style>{}.z{{fill:red}}</style>{}<rect class="z" width="10" height="10"/>"#,
+                "*+".repeat(count),
+                "<g/>".repeat(count)
+            ))
+        };
+        let comments = |count: usize| {
+            document(&format!(
+                r#"<style>rect&gt;{} g,.z{{fill:red}}</style><rect class="z" width="10" height="10"/>"#,
+                " /**/".repeat(count)
+            ))
+        };
+        let limit = MAX_DEPTH as usize - 8;
+        for longest in [parts(limit * 32), comments(limit * 32 / 17)] {
+            assert!(depth::measure(&longest).is_some_and(|depth| depth > MAX_DEPTH - 16));
+            let pixel = on_the_documented_stack(move || drawn(&longest, (10, 10), (5, 5)));
+            assert_eq!(pixel, Some(Some([255, 0, 0, 255])));
+        }
+        // Both overflowed the documented stack when they were not refused, the second in
+        // a build without optimization.
+        for endless in [parts(400_000), comments(30_000)] {
+            assert!(matches!(parse(&endless), Err(SvgError::TooDeep)));
         }
     }
 

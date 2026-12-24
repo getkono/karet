@@ -255,7 +255,8 @@ the size of the pane, so it is as sharp as the terminal allows, up to 4,000,000 
   `patternUnits="userSpaceOnUse"`), layers, masks and filters that would hold more than
   1 GiB of pixels at once, or elements more than 4,096 levels deep, counting both one
   inside another and one drawn with another (a pattern filled with a pattern, say). An
-  embedded SVG image's levels add to those of the document around it.
+  embedded SVG image's levels add to those of the document around it, and a CSS selector
+  adds one for every 32 parts it has.
 
 Without the `svg` feature an SVG file is text only. An SVG inside a Markdown document is
 still a chip.
