@@ -22,7 +22,9 @@ pub(super) fn save_reason(cause: SaveCause) -> karet_lsp::SaveReason {
     match cause {
         SaveCause::FocusChange => karet_lsp::SaveReason::FocusOut,
         SaveCause::AutoDelay => karet_lsp::SaveReason::AfterDelay,
-        SaveCause::Manual | SaveCause::Unknown => karet_lsp::SaveReason::Manual,
+        SaveCause::Manual | SaveCause::ManualWithoutFormatting | SaveCause::Unknown => {
+            karet_lsp::SaveReason::Manual
+        },
     }
 }
 
