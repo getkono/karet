@@ -73,6 +73,7 @@ Bindings follow VS Code. The essentials:
 | `Ctrl+B` | Toggle the sidebar |
 | `Ctrl+1`…`Ctrl+8` | Explorer, Search, Source Control, Spelling, Todos, Debug, Problems, Hierarchy |
 | `Ctrl+F` / `Ctrl+Shift+F` | Find in file / search the workspace |
+| `Ctrl+S` / `Ctrl+K Ctrl+S` | Save / save without formatting |
 | `Ctrl+\` | Split right |
 | `Ctrl+K S` / `Ctrl+K V` | Seam view / Markdown preview |
 | `F5` / `F9` | Start debugging / toggle breakpoint |

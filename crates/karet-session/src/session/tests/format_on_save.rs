@@ -680,6 +680,71 @@
         assert!(!SaveCause::AutoDelay.may_format());
     }
 
+    /// Save without Formatting writes the buffer byte for byte, where a manual
+    /// save of the same text runs the formatter, strips trailing whitespace and
+    /// adds the final newline, and the autosave timer still does the last two.
+    #[cfg(feature = "toml-format")]
+    #[test]
+    fn a_save_without_formatting_writes_the_buffer_as_it_stands() -> TestResult {
+        let saved_text = |cause| -> Result<String, Box<dyn std::error::Error>> {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("Cargo.toml");
+            std::fs::write(&path, "old = 1\n")?;
+            let (mut session, doc, mut events) =
+                format_on_save_session(&path).ok_or("the document never opened")?;
+            session.handle(
+                RequestId(2),
+                DocumentCommand::ApplyChange {
+                    doc,
+                    change: Change::new(
+                        0,
+                        vec![TextEdit {
+                            range: Range {
+                                start: LineCol::new(0, 0),
+                                end: LineCol::new(1, 0),
+                            },
+                            new_text: "[package]  \nname=\"x\"".to_string(),
+                        }],
+                    ),
+                    cause: EditCause::Replace,
+                },
+            );
+            while events.try_recv().is_some() {}
+            session.handle(RequestId(3), DocumentCommand::Save { doc, cause });
+            assert!(saved(&mut events), "{cause:?} must write");
+            let on_disk = std::fs::read_to_string(&path)?;
+            let document = session.document(doc).ok_or("the document is not open")?;
+            assert_eq!(document.buffer.text(), on_disk, "{cause:?}: buffer and disk agree");
+            assert!(!document.buffer.is_dirty(), "{cause:?} must leave the buffer clean");
+            Ok(on_disk)
+        };
+
+        assert_eq!(
+            saved_text(SaveCause::ManualWithoutFormatting)?,
+            "[package]  \nname=\"x\""
+        );
+        assert_eq!(saved_text(SaveCause::Manual)?, "[package]\nname = \"x\"\n");
+        assert_eq!(saved_text(SaveCause::AutoDelay)?, "[package]\nname=\"x\"\n");
+        Ok(())
+    }
+
+    /// The will-save edits and the formatter are both asked for behind
+    /// `may_format`, so refusing it there is what keeps a language server out of
+    /// the save.
+    #[test]
+    fn a_save_without_formatting_may_not_rewrite_at_all() {
+        assert!(!SaveCause::ManualWithoutFormatting.may_format());
+        assert!(!SaveCause::ManualWithoutFormatting.may_clean_up());
+        for cause in [
+            SaveCause::Manual,
+            SaveCause::FocusChange,
+            SaveCause::AutoDelay,
+            SaveCause::Unknown,
+        ] {
+            assert!(cause.may_clean_up(), "{cause:?}");
+        }
+    }
+
     /// The deadline is only real if something drives it. `expire_format_on_save`
     /// is reached from `tick`, which the backend actor runs on its backup timer —
     /// a sweep nothing else calls, so a broken wiring would leave every stalled

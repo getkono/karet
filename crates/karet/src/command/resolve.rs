@@ -158,6 +158,7 @@ static PALETTE: &[Command] = &[
     Command::CloseAllTabs,
     Command::ReopenClosedTab,
     Command::Save,
+    Command::SaveWithoutFormatting,
     Command::Undo,
     Command::Redo,
     Command::Cut,

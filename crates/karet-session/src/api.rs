@@ -350,7 +350,7 @@ pub enum DictionaryScope {
 
 /// What prompted a save, for the decisions that depend on it.
 ///
-/// Only format-on-save reads this today, and it asks one question: does this
+/// The save-time rewrites read this. Format-on-save asks one question: does this
 /// save record a decision to persist the file, or is it a snapshot taken while
 /// the user is still editing it? Formatting rewrites the whole buffer, so on a
 /// snapshot it moves text under a live caret mid-edit — the reformat is not
@@ -360,7 +360,8 @@ pub enum DictionaryScope {
 /// fires a second after a typing pause with the caret still in the file. The
 /// rest — a keystroke, a close prompt, focus leaving the document — all mean
 /// the user is done with it for now, which is precisely when reformatting is
-/// free.
+/// free. [`SaveCause::ManualWithoutFormatting`] is such a decision too, made
+/// together with another one: to write the buffer exactly as it stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -373,8 +374,13 @@ pub enum SaveCause {
     FocusChange,
     /// Autosave, triggered by the inactivity timer while the document is still
     /// the one being edited. A pause in typing is not a decision to persist,
-    /// and this is the one cause that does not format.
+    /// so this cause does not format; it still gets the whitespace and
+    /// final-newline cleanup.
     AutoDelay,
+    /// The user asked, explicitly, for the buffer to be written as it stands:
+    /// no formatter, no will-save edits from a language server, and no
+    /// whitespace or final-newline cleanup.
+    ManualWithoutFormatting,
     /// Forward-compatibility fallback: an unrecognized cause from a newer peer.
     /// Treated as [`SaveCause::Manual`], the conservative reading — a save that
     /// formats is recoverable, one that silently does not is surprising.
@@ -383,13 +389,24 @@ pub enum SaveCause {
 }
 
 impl SaveCause {
-    /// Whether a save from this cause may run the formatter first.
+    /// Whether a save from this cause may run the formatter, and apply a
+    /// language server's will-save edits, first.
     ///
-    /// True for every cause that records a decision to persist the file, which
-    /// is all of them but the inactivity timer.
+    /// True for every cause but the inactivity timer, which does not record a
+    /// decision to persist the file, and a save asked for without formatting.
     #[must_use]
     pub fn may_format(self) -> bool {
-        !matches!(self, Self::AutoDelay)
+        !matches!(self, Self::AutoDelay | Self::ManualWithoutFormatting)
+    }
+
+    /// Whether a save from this cause may tidy the text it writes: strip
+    /// trailing whitespace and ensure a final newline, as the document's
+    /// settings ask.
+    ///
+    /// True for every cause but a save asked for without formatting.
+    #[must_use]
+    pub fn may_clean_up(self) -> bool {
+        !matches!(self, Self::ManualWithoutFormatting)
     }
 }
 

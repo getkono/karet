@@ -676,6 +676,32 @@ fn explorer_copy_path_bindings_are_scoped_and_advertised() {
     );
 }
 
+/// `Ctrl+K Ctrl+S` saves without formatting from the editor only, and leaves
+/// `Ctrl+K S`, VS Code's chord for it, on the Seam view.
+#[test]
+fn save_without_formatting_binds_beside_the_seam_view() {
+    let ctrl_k = KeyChord::from_event(key(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    let ctrl_s = KeyChord::from_event(key(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    let s = KeyChord::from_event(key(KeyCode::Char('s'), KeyModifiers::NONE));
+    let editor = Context::focus(FocusTarget::Editor);
+    assert_eq!(
+        resolve(editor, &[ctrl_k, ctrl_s]),
+        Resolved::Command(Command::SaveWithoutFormatting)
+    );
+    assert_eq!(
+        resolve(editor, &[ctrl_k, s]),
+        Resolved::Command(Command::ShowSeamView)
+    );
+    assert_eq!(
+        resolve(Context::focus(FocusTarget::Explorer), &[ctrl_k, ctrl_s]),
+        Resolved::None
+    );
+    assert_eq!(
+        hint_for(Command::SaveWithoutFormatting, ChordStyle::Verbose).as_deref(),
+        Some("Ctrl+K Ctrl+S")
+    );
+}
+
 #[test]
 fn editor_editing_chords() {
     assert_eq!(

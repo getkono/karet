@@ -359,7 +359,11 @@ impl Session {
         if cause.may_format() && self.begin_format_on_save(id, doc_id, cause) {
             return;
         }
-        self.commit_save(id, doc_id);
+        if cause.may_clean_up() {
+            self.commit_save(id, doc_id);
+        } else {
+            self.write_save(id, doc_id);
+        }
     }
 
     /// What a formatting request for `doc` asks of its server beyond `scope`.
@@ -584,17 +588,23 @@ impl Session {
         }
     }
 
+    /// Apply the save cleanup, then write the document.
     fn commit_save(&mut self, id: RequestId, doc_id: DocumentId) {
         // Trailing whitespace and the final newline are settled here, against the
         // text actually about to be written, rather than before the formatter ran
         // against text it was about to replace. `editor.trimTrailingWhitespace`
-        // and `editor.insertFinalNewline` are documented without qualification,
-        // so they have to hold over formatter output too -- and every ending of
-        // the formatter wait, including the ones that give up on it, arrives
-        // here.
+        // and `editor.insertFinalNewline` hold for every save except one asked
+        // for without formatting, which never comes here, so they have to hold
+        // over formatter output too -- and every ending of the formatter wait,
+        // including the ones that give up on it, arrives here.
         if self.apply_save_cleanup(doc_id) {
             self.publish(doc_id, None);
         }
+        self.write_save(id, doc_id);
+    }
+
+    /// Write the document's text as it stands, and answer the save request.
+    fn write_save(&mut self, id: RequestId, doc_id: DocumentId) {
         let result = self.store.docs.get_mut(&doc_id).map(save_document);
         match result {
             Some(Ok(_)) => {

@@ -152,6 +152,7 @@ impl Command {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::Save => "save",
+            Self::SaveWithoutFormatting => "save unformatted",
             Self::Cut => "cut",
             Self::Paste => "paste",
             Self::ToggleInlineBlame => "blame",
