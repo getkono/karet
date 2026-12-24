@@ -235,6 +235,7 @@ mod remote {
     use karet_session::api::WorkspaceCommand;
 
     use super::*;
+    use crate::preview_images::PreviewImages;
 
     const ROOT: &str = "/not/on/this/machine";
     const LOGO: &str = "/not/on/this/machine/docs/logo.png";
@@ -254,8 +255,14 @@ mod remote {
     impl Remote {
         /// A client showing the preview of `docs/README.md`, in `root`, drawn once.
         fn previewing(root: &Path, readme: &str) -> Self {
+            Self::previewing_with(PreviewImages::default(), root, readme)
+        }
+
+        /// [`previewing`](Self::previewing), out of the cache `images`.
+        fn previewing_with(images: PreviewImages, root: &Path, readme: &str) -> Self {
             let backend = Arc::new(RecordingBackend::new());
             let mut app = app_at(root.to_path_buf());
+            app.preview_images = images;
             app.mark_workspace_remote();
             app.backend = Some(backend.clone());
             let mut tab = text_tab("README.md", readme);
@@ -330,6 +337,30 @@ mod remote {
                 }
                 self.draw();
             }
+        }
+
+        /// Answer the one read outstanding out of `file`, as `altered`.
+        fn answer_one(&mut self, file: &[u8], altered: impl Fn(&mut FileChunk)) {
+            let reads = self.reads();
+            assert_eq!(reads.len(), 1);
+            for read in reads {
+                let mut answer = chunk(file, 1, read.2, read.3);
+                altered(&mut answer);
+                self.answer(&read, Ok(answer));
+            }
+            self.draw();
+        }
+
+        /// Wrap the preview again, long enough after the last time to check its
+        /// images.
+        fn rewrap(&mut self) {
+            self.app.preview_images.backdate_checks();
+            // Any change of what a preview is wrapped at will do.
+            self.app.icon_style = match self.app.icon_style {
+                karet_filetype::IconStyle::Ascii => karet_filetype::IconStyle::Unicode,
+                _ => karet_filetype::IconStyle::Ascii,
+            };
+            self.draw();
         }
 
         /// Wait for the decode under way to land, and draw it.
@@ -482,20 +513,11 @@ mod remote {
         let _ = remote.serve(&old, 1);
         remote.land_decode();
 
-        let rewrap = |remote: &mut Remote| {
-            remote.app.preview_images.backdate_checks();
-            // Any change of what a preview is wrapped at will do.
-            remote.app.icon_style = match remote.app.icon_style {
-                karet_filetype::IconStyle::Ascii => karet_filetype::IconStyle::Unicode,
-                _ => karet_filetype::IconStyle::Ascii,
-            };
-            remote.draw();
-        };
-        rewrap(&mut remote);
+        remote.rewrap();
         assert_eq!(remote.serve(&old, 1), [(0, 0)], "unchanged: a check alone");
         assert_eq!(halfblocks(&mut remote.app), 2 * 4, "and still on screen");
 
-        rewrap(&mut remote);
+        remote.rewrap();
         let new = png(16, 32, [4, 5, 6]);
         assert_eq!(remote.serve(&new, 2), [(0, 0), (0, 64 * 1024)]);
         assert_eq!(image_rows(&remote.app), 2, "sized afresh");
@@ -523,6 +545,127 @@ mod remote {
         );
         remote.land_decode();
         assert!(halfblocks(&mut remote.app) > 0);
+    }
+
+    /// Bytes from elsewhere in the file than were asked for are not read as the ones
+    /// that were, nor asked for again.
+    #[test]
+    fn an_answer_from_another_offset_is_dropped() {
+        let file = png(640, 640, [10, 20, 30]);
+        let elsewhere = |chunk: &mut FileChunk| chunk.offset += 1;
+
+        let mut header = Remote::previewing(Path::new(ROOT), "![logo](logo.png)\n");
+        header.answer_one(&file, elsewhere);
+        assert_eq!(image_rows(&header.app), 0);
+        assert!(header.reads().is_empty());
+
+        let mut body = Remote::previewing(Path::new(ROOT), "![logo](logo.png)\n");
+        body.answer_one(&file, |_| {});
+        assert!(image_rows(&body.app) > 0);
+        body.answer_one(&file, elsewhere);
+        assert_eq!(image_rows(&body.app), 0);
+        assert!(body.reads().is_empty());
+    }
+
+    /// A file that ends before the length it reported would be asked for the rest
+    /// for ever.
+    #[test]
+    fn an_image_short_of_its_reported_length_is_given_up() {
+        let mut remote = Remote::previewing(Path::new(ROOT), "![logo](logo.png)\n");
+        let file = png(640, 640, [10, 20, 30]);
+        remote.answer_one(&file, |_| {});
+        assert!(image_rows(&remote.app) > 0);
+
+        remote.answer_one(&file, |chunk| chunk.bytes.clear());
+
+        assert_eq!(image_rows(&remote.app), 0);
+        assert!(remote.reads().is_empty());
+    }
+
+    /// The bytes of a decoded image are gone, so one evicted is read from the start.
+    #[test]
+    fn an_evicted_image_is_read_again_from_its_start() {
+        let mut remote = Remote::previewing_with(
+            PreviewImages::with_budget(1),
+            Path::new(ROOT),
+            "![logo](logo.png)\n",
+        );
+        let file = png(640, 640, [10, 20, 30]);
+        let _ = remote.serve(&file, 1);
+        remote.land_decode();
+        assert!(halfblocks(&mut remote.app) > 0);
+
+        let preview = remote.app.active;
+        remote.app.push_tab(text_tab("other.rs", ""));
+        for _ in 0..3 {
+            remote.draw();
+        }
+        assert_eq!(remote.app.preview_images.ready_bytes(), 0, "evicted");
+        remote.app.set_active(preview);
+        remote.draw();
+
+        let megabyte = 1024 * 1024;
+        assert_eq!(
+            remote.serve(&file, 1),
+            [(0, megabyte), (megabyte, megabyte)]
+        );
+        remote.land_decode();
+        assert!(halfblocks(&mut remote.app) > 0);
+    }
+
+    /// An image on screen whose file is deleted gives its rows back.
+    #[test]
+    fn an_image_that_goes_missing_turns_back_into_a_chip() {
+        let mut remote = Remote::previewing(Path::new(ROOT), "![logo](logo.png)\n");
+        let _ = remote.serve(&png(16, 64, [1, 2, 3]), 1);
+        remote.land_decode();
+        remote.rewrap();
+        assert_eq!(image_rows(&remote.app), 4);
+
+        let reads = remote.reads();
+        assert_eq!(reads.len(), 1, "a check");
+        for read in &reads {
+            remote.answer(read, Err("no such file".to_owned()));
+        }
+        remote.draw();
+
+        assert_eq!(image_rows(&remote.app), 0);
+        assert_eq!(halfblocks(&mut remote.app), 0);
+    }
+
+    /// A backend whose connection has closed.
+    struct Closed;
+
+    impl Backend for Closed {
+        fn send(&self, _: RequestId, _: SessionCommand) -> Result<(), BackendError> {
+            Err(BackendError::Closed)
+        }
+
+        fn next_id(&self) -> RequestId {
+            RequestId(u64::MAX)
+        }
+
+        fn take_events(&self) -> Option<karet_session::EventRx> {
+            None
+        }
+    }
+
+    /// The rest of an image that cannot be asked for never comes, so it does not
+    /// stay loading.
+    #[test]
+    fn an_image_whose_read_cannot_be_sent_turns_back_into_a_chip() {
+        let mut remote = Remote::previewing(Path::new(ROOT), "![logo](logo.png)\n");
+        let file = png(640, 640, [10, 20, 30]);
+        for read in remote.reads() {
+            remote.answer(&read, Ok(chunk(&file, 1, read.2, read.3)));
+        }
+        remote.app.backend = Some(Arc::new(Closed));
+
+        remote.draw();
+        remote.draw();
+
+        assert!(remote.app.preview_images.pendings().is_empty());
+        assert_eq!(image_rows(&remote.app), 0);
     }
 
     /// A document full of images leaves the connection room for the next edit.
