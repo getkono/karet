@@ -32,6 +32,10 @@
         git_in(&root, &["init", "-q"])?;
         git_in(&root, &["config", "user.email", "test@example.com"])?;
         git_in(&root, &["config", "user.name", "karet test"])?;
+        // Set in the repository, so it also covers the commit the session makes: that
+        // one honours the developer's own git config, and a signing agent can take
+        // longer to answer than a test waits.
+        git_in(&root, &["config", "commit.gpgsign", "false"])?;
         std::fs::write(root.join("a.txt"), "hello\n")?;
         Ok(Some((dir, root, PathBuf::from("a.txt"))))
     }
@@ -309,23 +313,30 @@
         Ok((session, events))
     }
 
-    /// Collect every event a commit produces, in order, until it settles: a
-    /// success ends with the fresh status that follows it, a failure with the
-    /// notification that reports it.
-    fn drain_commit(events: &mut EventRx) -> Vec<Event> {
+    /// Collect every event the commit `request` produces, in order, until it settles:
+    /// a success ends with the fresh status that follows it, a failure with the
+    /// notification that answers it. A commit that has not settled by the deadline is
+    /// an error carrying the events seen, so a slow commit never reads as a wrong one.
+    fn drain_commit(events: &mut EventRx, request: RequestId) -> Result<Vec<Event>, String> {
         let mut seen = Vec::new();
         let mut committed = false;
-        let _settled = wait_for(events, |ev| {
-            let done = match &ev {
-                Event::Notification { .. } => true,
-                Event::VcsStatus { .. } => committed,
-                _ => false,
-            };
+        let settled = await_event(events, EVENT_DEADLINE, |id, ev| {
+            let done = id == Some(request)
+                && match &ev {
+                    Event::Notification { .. } => true,
+                    Event::VcsStatus { .. } => committed,
+                    _ => false,
+                };
             committed |= matches!(ev, Event::Committed { .. } | Event::CommitCancelled);
             seen.push(ev);
             done.then_some(())
         });
-        seen
+        match settled {
+            Some(()) => Ok(seen),
+            None => Err(format!(
+                "the commit did not settle within {EVENT_DEADLINE:?}: {seen:?}"
+            )),
+        }
     }
 
     #[cfg(unix)]
@@ -341,7 +352,7 @@
         session.handle(RequestId(2), VcsCommand::Commit {
             message: "subject".to_string(),
         });
-        let seen = drain_commit(&mut events);
+        let seen = drain_commit(&mut events, RequestId(2))?;
         let output: Vec<String> = seen
             .iter()
             .filter_map(|ev| match ev {
@@ -353,7 +364,7 @@
             .collect();
         assert!(
             output.iter().any(|line| line.contains("hook says hello")),
-            "the hook's console output reached the seam: {output:?}"
+            "the hook's console output reached the seam: {seen:?}"
         );
 
         // Ordering is the contract: every line, then the outcome, then the state.
@@ -389,7 +400,7 @@
         session.handle(RequestId(2), VcsCommand::Commit {
             message: "subject".to_string(),
         });
-        let seen = drain_commit(&mut events);
+        let seen = drain_commit(&mut events, RequestId(2))?;
         assert!(
             !seen
                 .iter()
@@ -417,7 +428,7 @@
             .collect();
         assert!(
             output.iter().any(|line| line.contains("why it refused")),
-            "the reason survives the failure: {output:?}"
+            "the reason survives the failure: {seen:?}"
         );
         Ok(())
     }
@@ -457,7 +468,7 @@
             request: RequestId(2),
         });
 
-        seen.extend(drain_commit(&mut events));
+        seen.extend(drain_commit(&mut events, RequestId(2))?);
         assert!(
             seen.iter().any(|ev| matches!(ev, Event::CommitCancelled)),
             "the seam reported the cancellation: {seen:?}"
@@ -498,7 +509,7 @@
             request: RequestId(2),
         });
 
-        let seen = drain_commit(&mut events);
+        let seen = drain_commit(&mut events, RequestId(2))?;
         assert!(
             seen.iter().any(|ev| matches!(ev, Event::CommitCancelled)),
             "a cancellation that beats the job is not lost: {seen:?}"
