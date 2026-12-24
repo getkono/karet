@@ -71,6 +71,15 @@ pub(crate) fn serve_config(
 ///
 /// Explicit flags win, then a multiplexer that can host a client, then local.
 pub(crate) fn resolve(cli: &crate::cli::Cli) -> Mode {
+    resolve_with(cli, kmux::request_split)
+}
+
+/// [`resolve`], asking for a split through `request_split`, which runs only when
+/// no flag has settled the mode.
+fn resolve_with(
+    cli: &crate::cli::Cli,
+    request_split: impl FnOnce() -> Option<kmux::Channel>,
+) -> Mode {
     if cli.serve {
         return Mode::Serve;
     }
@@ -88,8 +97,66 @@ pub(crate) fn resolve(cli: &crate::cli::Cli) -> Mode {
     if cli.capture || cli.doctor || cli.seam_query.is_some() {
         return Mode::Local;
     }
-    match kmux::request_split() {
+    match request_split() {
         Some(channel) => Mode::Forwarded(channel),
         None => Mode::Local,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::*;
+
+    /// The mode `args` resolve to under a multiplexer that grants a split, and
+    /// whether that multiplexer was asked.
+    fn resolved(args: &[&str]) -> Result<(Mode, bool), clap::Error> {
+        let cli = crate::cli::Cli::try_parse_from(std::iter::once(&"karet").chain(args))?;
+        let mut asked = false;
+        let mode = resolve_with(&cli, || {
+            asked = true;
+            Some(kmux::Channel {
+                endpoint: PathBuf::from("/run/karet.sock"),
+            })
+        });
+        Ok((mode, asked))
+    }
+
+    /// A flag that names a mode is obeyed without consulting the multiplexer.
+    #[test]
+    fn an_explicit_mode_wins_over_a_multiplexer() -> Result<(), clap::Error> {
+        assert!(matches!(resolved(&["--serve"])?, (Mode::Serve, false)));
+        assert!(matches!(
+            resolved(&["--client", "/run/a.sock"])?,
+            (Mode::ClientSocket(socket), false) if socket == std::path::Path::new("/run/a.sock")
+        ));
+        assert!(matches!(
+            resolved(&["--client-exec", "ssh host karet --serve"])?,
+            (Mode::ClientExec(command), false) if command == "ssh host karet --serve"
+        ));
+        assert!(matches!(resolved(&["--no-split"])?, (Mode::Local, false)));
+        Ok(())
+    }
+
+    /// Nobody is watching a screen, so there is nothing for a split to speed up.
+    #[test]
+    fn a_one_shot_run_stays_local() -> Result<(), clap::Error> {
+        for args in [&["--capture"][..], &["--doctor"], &["--seam-query", "all"]] {
+            assert!(
+                matches!(resolved(args)?, (Mode::Local, false)),
+                "{args:?} asked for a split"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn with_no_flag_the_multiplexer_decides() -> Result<(), clap::Error> {
+        assert!(matches!(resolved(&[])?, (Mode::Forwarded(_), true)));
+
+        let cli = crate::cli::Cli::try_parse_from(["karet"])?;
+        assert!(matches!(resolve_with(&cli, || None), Mode::Local));
+        Ok(())
     }
 }

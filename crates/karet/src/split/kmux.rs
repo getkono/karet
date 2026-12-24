@@ -126,41 +126,60 @@ fn declares_split_app(declared: Option<&str>) -> bool {
     })
 }
 
+/// How long to wait for the rest of an exited command's output. It is already in
+/// the pipe, unless something the command left running still holds the pipe open.
+const DRAIN: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Run `kmux` with `args`, returning its stdout when it succeeds.
 ///
 /// Any failure — missing binary, non-zero exit, timeout — is `None`. A
 /// multiplexer that cannot answer is indistinguishable from one that is not
 /// there, and both mean the same thing here.
 fn run_kmux(args: &[&str]) -> Option<String> {
-    let mut child = Command::new("kmux")
-        .args(args)
+    run(Command::new("kmux").args(args), TIMEOUT)
+}
+
+/// Run `command`, returning its stdout when it succeeds within `timeout`.
+///
+/// Its output is read on a thread of its own while this one waits, so a command
+/// that writes more than the pipe holds is not left blocked until the timeout.
+/// Every path reaps the child.
+fn run(command: &mut Command, timeout: std::time::Duration) -> Option<String> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = std::time::Instant::now() + TIMEOUT;
-    loop {
+    let (sender, output) = std::sync::mpsc::channel();
+    let stdout = child.stdout.take();
+    std::thread::spawn(move || {
+        use std::io::Read;
+
+        let mut bytes = Vec::new();
+        if stdout.is_some_and(|mut stdout| stdout.read_to_end(&mut bytes).is_ok()) {
+            let _ = sender.send(bytes);
+        }
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return None;
-                }
-                break;
-            },
+            Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             },
             // A multiplexer that will not answer promptly is one we run without.
-            Ok(None) => {
+            Ok(None) | Err(_) => {
                 let _ = child.kill();
+                let _ = child.wait();
                 return None;
             },
-            Err(_) => return None,
         }
+    };
+    if !status.success() {
+        return None;
     }
-    let output = child.wait_with_output().ok()?;
-    String::from_utf8(output.stdout).ok()
+    String::from_utf8(output.recv_timeout(DRAIN).ok()?).ok()
 }
 
 #[cfg(test)]
@@ -220,5 +239,66 @@ mod tests {
 
         assert_eq!(args.last(), Some(&"--client"));
         assert_eq!(args.iter().filter(|arg| **arg == "--client").count(), 1);
+    }
+
+    /// A shell running `script`, standing in for `kmux`.
+    #[cfg(unix)]
+    fn sh(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    /// Long enough that no test here reaches it by being slow.
+    #[cfg(unix)]
+    const PATIENT: std::time::Duration = std::time::Duration::from_secs(30);
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_succeeds_answers_with_its_output() {
+        let answer = run(&mut sh("echo /run/karet.sock"), PATIENT);
+
+        assert_eq!(answer.as_deref(), Some("/run/karet.sock\n"));
+    }
+
+    /// Output from a command that then failed is not an answer.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_fails_answers_nothing() {
+        assert_eq!(run(&mut sh("echo /run/karet.sock; exit 3"), PATIENT), None);
+        assert_eq!(
+            run(&mut Command::new("karet-no-such-program"), PATIENT),
+            None
+        );
+    }
+
+    /// Far more than a pipe holds. Read only after the exit, the command would
+    /// block writing it and never exit.
+    #[cfg(unix)]
+    #[test]
+    fn output_larger_than_the_pipe_is_drained_while_waiting() {
+        let answer = run(&mut sh("head -c 1000000 /dev/zero | tr '\\0' x"), PATIENT);
+
+        assert_eq!(answer.map(|answer| answer.len()), Some(1_000_000));
+    }
+
+    /// A command that never answers is given up on, and not left as a zombie:
+    /// signal 0 reaches an unreaped process and not a reaped one.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_never_answers_is_killed_and_reaped() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let pid = dir.path().join("pid");
+        let script = format!("echo $$ > '{}'; exec sleep 60", pid.display());
+        let started = std::time::Instant::now();
+
+        let answer = run(&mut sh(&script), std::time::Duration::from_secs(1));
+
+        assert_eq!(answer, None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        let pid = std::fs::read_to_string(pid)?;
+        let alive = sh(&format!("kill -0 {} 2>/dev/null", pid.trim())).status()?;
+        assert!(!alive.success(), "process {} was not reaped", pid.trim());
+        Ok(())
     }
 }
