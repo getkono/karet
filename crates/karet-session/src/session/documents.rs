@@ -583,10 +583,10 @@ impl Session {
         // Trailing whitespace and the final newline are settled here, against the
         // text actually about to be written, rather than before the formatter ran
         // against text it was about to replace. `editor.trimTrailingWhitespace`
-        // and `editor.insertFinalNewline` are documented without qualification,
-        // so they have to hold over formatter output too -- and every ending of
-        // the formatter wait, including the ones that give up on it, arrives
-        // here.
+        // and `editor.insertFinalNewline` hold for every save except one asked
+        // for without formatting, which never comes here, so they have to hold
+        // over formatter output too -- and every ending of the formatter wait,
+        // including the ones that give up on it, arrives here.
         if self.apply_save_cleanup(doc_id) {
             self.publish(doc_id, None);
         }
