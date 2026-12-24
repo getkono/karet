@@ -111,12 +111,18 @@ fn a_closed_tab_reopens_and_the_rest_stay_remembered() {
 }
 
 /// A remote app that jumped from `a.rs` through `b.rs` to `c.rs`, with only
-/// `c.rs` still open.
+/// `c.rs` still open. Each file's text arrived before the next jump.
 fn walked() -> (App, [PathBuf; 3]) {
     let mut app = remote_app();
     let paths = ["a.rs", "b.rs", "c.rs"].map(|name| Path::new(ROOT).join(name));
     for (path, line) in paths.iter().zip([4, 5, 6]) {
         app.jump_to_location(path, LineCol::new(line, 0));
+        let tab = &mut app.tabs[app.active];
+        if let TabKind::Code { buffer, .. } = &mut tab.kind {
+            *buffer = Arc::new(TextBuffer::from_text(&"\n".repeat(10)));
+            tab.editor.goto(buffer, LineCol::new(line, 0));
+            tab.fill_caret = None;
+        }
     }
     app.close_tab_at(0);
     app.close_tab_at(0);
