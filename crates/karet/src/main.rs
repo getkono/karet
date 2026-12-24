@@ -29,6 +29,7 @@ mod logging;
 mod notify;
 mod outline;
 mod overlay;
+mod panic_containment;
 mod paths;
 mod pending;
 mod preview_images;
