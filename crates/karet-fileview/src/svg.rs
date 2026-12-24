@@ -902,6 +902,19 @@ mod tests {
     }
 
     #[test]
+    fn a_compressed_embedded_document_is_left_out() {
+        // A red square, through gzip.
+        const RED: &str = "H4sIAAAAAAAA/3XMTQqAIBBA4asMc4Bmql2ol0lTwX7Qwen4Uft2Dz54pvUI916OZjGJXAuRqg46D2eNNDEztR4RNHtJFkdGSCHHJF87U8MqPwhbLsViDR7JmXfjHg9oN1ZuAAAA";
+        let image =
+            format!(r#"<image href="data:image/svg+xml;base64,{RED}" width="10" height="10"/>"#);
+        let below = r##"<rect width="10" height="10" fill="#00ff00"/>"##;
+        for image in [image.replace("image/svg+xml", "text/plain"), image] {
+            let pixel = drawn(&document(&format!("{below}{image}")), (10, 10), (5, 5));
+            assert_eq!(pixel, Some([0, 255, 0, 255]));
+        }
+    }
+
+    #[test]
     fn an_embedded_documents_depth_adds_to_the_one_around_it() {
         let around = |image: &str, chain: &str| chain.replace("</svg>", &format!("{image}</svg>"));
         let half = pattern_chain(MAX_DEPTH as usize / 4);
