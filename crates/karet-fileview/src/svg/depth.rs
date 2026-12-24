@@ -24,6 +24,11 @@ const RESOURCES: [&str; 5] = ["clipPath", "filter", "marker", "mask", "pattern"]
 /// refers to, however its `use` elements refer to each other.
 const MAX_EXPANDED: u32 = 1024;
 
+/// How many times an element's likeness is held against a selector, before every rule
+/// counts for the likenesses left. A sheet of thousands of rules for thousands of elements
+/// stays far below it; it bounds the time and memory one made to exhaust them takes.
+const MAX_TESTS: usize = 1_000_000;
+
 /// How many levels deep `source` is, or `None` if it is not well-formed XML.
 pub(super) fn measure(source: &str) -> Option<u32> {
     // As usvg parses it.
@@ -48,8 +53,9 @@ struct Edge {
 ///
 /// The nodes of its graphs are numbered: first the XML nodes, by their own ids; then,
 /// for each of those, its *scope*, which leads to all that it and its ancestors refer to
-/// and what is inside it may inherit; then [`Self::context`]; and then every `id`
-/// referred to or given and every style rule, in the order met.
+/// and what is inside it may inherit; then [`Self::context`]; and then, in the order met,
+/// every `id` referred to or given, every style rule, and every likeness that some rules
+/// match, which leads to those: elements alike share one.
 struct References<'a> {
     xml_nodes: usize,
     ids: HashMap<&'a str, usize>,
@@ -57,7 +63,8 @@ struct References<'a> {
     /// From each element to its children, and to what stands in for its content: the
     /// target of a `use` or an `feImage`, or the template of a pattern or a filter.
     nesting: Vec<Edge>,
-    /// From each element to what its attributes and style rules refer to.
+    /// From each element to what its attributes refer to and to its likeness, and on
+    /// from there through the style rules.
     references: Vec<(usize, usize)>,
     /// Each element's parent.
     parents: Vec<(usize, usize)>,
@@ -126,6 +133,12 @@ impl<'a> References<'a> {
                 styles.push((rule, node));
             }
         }
+        let every_rule = this.add_node();
+        for &(_, style) in &styles {
+            this.references.push((every_rule, style));
+        }
+        let mut styles = Styles::new(&styles, every_rule);
+        let mut likenesses = HashMap::new();
         let mut given = Vec::new();
         let mut drawn_by_filters = HashSet::new();
         for element in document.descendants().filter(Node::is_element) {
@@ -163,11 +176,18 @@ impl<'a> References<'a> {
                     _ => {},
                 }
             }
-            for (rule, style) in &styles {
-                if rule.may_match(element) {
-                    this.references.push((node, *style));
-                }
-            }
+            let shared = *likenesses
+                .entry(styles.likeness(element))
+                .or_insert_with_key(|likeness| {
+                    let matching = styles.matching(likeness);
+                    (!matching.is_empty()).then(|| {
+                        let shared = this.add_node();
+                        let matching = matching.into_iter().map(|style| (shared, style));
+                        this.references.extend(matching);
+                        shared
+                    })
+                });
+            this.references.extend(shared.map(|shared| (node, shared)));
         }
         for (id, element) in given {
             this.nest(id, element, 0);
@@ -189,8 +209,11 @@ impl<'a> References<'a> {
             MAX_EXPANDED.saturating_add(count(members))
         });
         // A reference may be followed from the element that makes it or, inherited, from
-        // any below.
-        let height = |node: usize| heights[node].saturating_add(1);
+        // any below. Going through a style rule is no level.
+        let height = |node: usize| {
+            let own = u32::from(node < self.xml_nodes);
+            heights[node].saturating_add(own)
+        };
 
         let mut edges = self.nesting.clone();
         let mut lead = |from, to, levels| edges.push(Edge { from, to, levels });
@@ -338,20 +361,14 @@ struct Rule {
     declarations: String,
 }
 
-impl Rule {
-    fn may_match(&self, element: Node<'_, '_>) -> bool {
-        self.selectors
-            .iter()
-            .any(|selector| selector.may_match(element))
-    }
-}
+/// Something an element may have and a selector may ask for: a `tag`, `class` or `id`, and
+/// its name.
+type Trait<'a> = (&'static str, &'a str);
 
-/// What an element needs for a selector to match it; there may be more to it.
+/// What an element needs for a selector to match it, all of it; there may be more to it.
 #[derive(Default)]
 struct Selector {
-    tag: Option<String>,
-    /// Names and values of attributes: `class`, which holds several, or `id`.
-    attributes: Vec<(&'static str, String)>,
+    needs: Vec<(&'static str, String)>,
 }
 
 impl Selector {
@@ -371,27 +388,90 @@ impl Selector {
         // Up to a pseudo-class.
         let own = own.split(':').next().unwrap_or_default();
         let tag = own.split(['.', '#']).next().unwrap_or_default();
-        selector.tag = Some(tag.to_owned()).filter(|tag| !matches!(tag.as_str(), "" | "*"));
+        if !matches!(tag, "" | "*") {
+            selector.needs.push(("tag", tag.to_owned()));
+        }
         for (at, kind) in own.match_indices(['.', '#']) {
             let name = own[at + 1..].split(['.', '#']).next().unwrap_or_default();
-            let attribute = if kind == "." { "class" } else { "id" };
-            selector.attributes.push((attribute, name.to_owned()));
+            let kind = if kind == "." { "class" } else { "id" };
+            selector.needs.push((kind, name.to_owned()));
         }
         selector
     }
 
-    fn may_match(&self, element: Node<'_, '_>) -> bool {
-        let tag = self.tag.as_deref();
-        tag.is_none_or(|tag| tag == element.tag_name().name())
-            && self.attributes.iter().all(|(name, wanted)| {
-                element
-                    .attributes()
-                    .filter(|attribute| attribute.name() == *name)
-                    .any(|attribute| match *name {
-                        "class" => attribute.value().split(' ').any(|class| class == wanted),
-                        _ => attribute.value() == wanted,
-                    })
-            })
+    fn needs(&self) -> impl DoubleEndedIterator<Item = Trait<'_>> {
+        self.needs.iter().map(|(kind, name)| (*kind, name.as_str()))
+    }
+}
+
+/// The selectors of the style rules, and the node of the rule each belongs to.
+struct Styles<'a> {
+    /// By the last thing each needs, usually the rarest; by `None` those for any element.
+    selectors: HashMap<Option<Trait<'a>>, Vec<(&'a Selector, usize)>>,
+    /// All that any selector needs.
+    needed: HashSet<Trait<'a>>,
+    /// The node leading to every rule.
+    every_rule: usize,
+    tests_left: usize,
+}
+
+impl<'a> Styles<'a> {
+    fn new(rules: &[(&'a Rule, usize)], every_rule: usize) -> Self {
+        let mut selectors: HashMap<_, Vec<_>> = HashMap::new();
+        let mut needed = HashSet::new();
+        for &(rule, node) in rules {
+            for selector in &rule.selectors {
+                needed.extend(selector.needs());
+                let of_need = selectors.entry(selector.needs().next_back()).or_default();
+                of_need.push((selector, node));
+            }
+        }
+        Self {
+            selectors,
+            needed,
+            every_rule,
+            tests_left: MAX_TESTS,
+        }
+    }
+
+    /// All that the selectors can tell about `element`, sorted.
+    fn likeness<'d>(&self, element: Node<'d, '_>) -> Vec<Trait<'d>> {
+        let mut likeness = vec![("tag", element.tag_name().name())];
+        for attribute in element.attributes() {
+            match attribute.name() {
+                "class" => {
+                    likeness.extend(attribute.value().split(' ').map(|name| ("class", name)));
+                },
+                "id" => likeness.push(("id", attribute.value())),
+                _ => {},
+            }
+        }
+        likeness.retain(|own| self.needed.contains(own));
+        likeness.sort_unstable();
+        likeness.dedup();
+        likeness
+    }
+
+    /// The nodes leading to the rules for elements of this `likeness`.
+    fn matching(&mut self, likeness: &[Trait<'_>]) -> Vec<usize> {
+        let mut matching = Vec::new();
+        for need in likeness.iter().copied().map(Some).chain([None]) {
+            for (selector, rule) in self.selectors.get(&need).into_iter().flatten() {
+                let tests = selector.needs.len().max(1);
+                let Some(left) = self.tests_left.checked_sub(tests) else {
+                    self.tests_left = 0;
+                    return vec![self.every_rule];
+                };
+                self.tests_left = left;
+                if selector
+                    .needs()
+                    .all(|need| likeness.binary_search(&need).is_ok())
+                {
+                    matching.push(*rule);
+                }
+            }
+        }
+        matching
     }
 }
 
@@ -645,6 +725,42 @@ mod tests {
             1,
         );
         assert!(levels(&styled) < 10);
+    }
+
+    /// How many references are kept for `body`.
+    fn references(body: &str) -> usize {
+        let source = document(body);
+        Document::parse(&source).map_or(0, |document| {
+            References::read(&document, &style_rules(&document))
+                .references
+                .len()
+        })
+    }
+
+    #[test]
+    fn elements_alike_share_the_rules_that_match_them() {
+        let rules = ".a{fill:url(#p)}rect{fill:url(#p)}".repeat(1000);
+        let elements = r#"<g class="b a"/><rect id="@"/>"#;
+        let body = chain(5000, elements, "");
+        let kept = references(&format!("<style>{rules}</style>{body}"));
+        // For each rule its own, one from its likeness and one from all rules.
+        assert!((10_000..20_000).contains(&kept), "{kept}");
+    }
+
+    #[test]
+    fn past_a_bound_every_rule_counts_for_an_element() {
+        // Each element is unlike the others, and has the class of every rule but one.
+        let rules = chain(1100, ".a.z@{fill:url(#none)}.a{fill:url(#none)}", "");
+        let elements = chain(1100, r#"<g class="a z@"/>"#, "");
+        let last = r#"<pattern id="p"><g><g><g/></g></g></pattern><path class="last"/>"#;
+        let levels_with = |rules: &str| {
+            let body = format!("<style>{rules}.last{{fill:url(#p)}}</style>{elements}{last}");
+            assert!(references(&body) < MAX_TESTS + 20_000);
+            levels(&body)
+        };
+        // The pattern is followed whether its rule was tested or not.
+        assert_eq!(levels_with(""), 7);
+        assert_eq!(levels_with(&rules), 7);
     }
 
     #[test]
