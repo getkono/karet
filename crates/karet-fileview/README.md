@@ -41,6 +41,9 @@ let svg = karet_fileview::svg::parse(&source)?;
 let picture = svg.rasterize(800, 600, [255, 255, 255, 255])?; // an image::Image
 ```
 
+Shapes too far outside the picture, and patterns, layers or filters needing too much
+memory, make the renderer abort the process, so `rasterize` refuses them with an error.
+
 ## Features
 
 All off by default, so a consumer that only renders hex or placeholders pulls no
