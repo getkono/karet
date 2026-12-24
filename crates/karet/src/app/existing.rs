@@ -1,11 +1,12 @@
 //! Opening a file that has to be there already.
 //!
-//! A link, the file behind a diff and a reopened tab all name a file that should
-//! exist: when it does not, the answer is a refusal, never a new empty document.
-//! Beside the workspace a stat settles that before anything opens. For a remote
-//! workspace this machine's disk says nothing, so the tab is reserved like any
-//! remote open and the backend's classification settles it: a failure takes the
-//! reserved tab away again and refuses.
+//! A link, the file behind a diff, a reopened tab and a step through the
+//! navigation history all name a file that should exist: when it does not, the
+//! answer is a refusal, never a new empty document. Beside the workspace a stat
+//! settles that before anything opens. For a remote workspace this machine's
+//! disk says nothing, so the tab is reserved like any remote open and the
+//! backend's classification settles it: a failure takes the reserved tab away
+//! again and refuses.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -66,6 +67,7 @@ impl App {
         // Closing remembers a tab for Reopen Closed Tab, which would only offer
         // the missing file again, ahead of the ones that can be reopened.
         self.closed.retain(|closed| closed != path);
+        self.forget_navigation(path);
         self.notify(
             Report::Refusal,
             NotificationKind::Io,

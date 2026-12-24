@@ -110,6 +110,66 @@ fn a_closed_tab_reopens_and_the_rest_stay_remembered() {
     assert_eq!(app.tabs[app.active].path(), Some(first.as_path()));
 }
 
+/// A remote app that jumped from `a.rs` through `b.rs` to `c.rs`, with only
+/// `c.rs` still open.
+fn walked() -> (App, [PathBuf; 3]) {
+    let mut app = remote_app();
+    let paths = ["a.rs", "b.rs", "c.rs"].map(|name| Path::new(ROOT).join(name));
+    for (path, line) in paths.iter().zip([4, 5, 6]) {
+        app.jump_to_location(path, LineCol::new(line, 0));
+    }
+    app.close_tab_at(0);
+    app.close_tab_at(0);
+    assert_eq!(app.tabs.len(), 1);
+    // Their answers are not this test's subject.
+    app.pending_classify.clear();
+    (app, paths)
+}
+
+/// This machine lacks every one of these files, which says nothing about them.
+#[test]
+fn go_back_and_forward_open_through_the_backend() {
+    let (mut app, [a, b, c]) = walked();
+
+    app.dispatch(Command::JumpBack);
+    assert_eq!(app.tabs[app.active].path(), Some(b.as_path()));
+    assert!(app.classification_in_flight(&b).is_some());
+    assert_eq!(app.tabs[app.active].fill_caret, Some(LineCol::new(5, 0)));
+    app.dispatch(Command::JumpBack);
+    assert_eq!(app.tabs[app.active].path(), Some(a.as_path()));
+    app.dispatch(Command::JumpForward);
+    assert_eq!(app.tabs[app.active].path(), Some(b.as_path()));
+    app.dispatch(Command::JumpForward);
+    assert_eq!(app.tabs[app.active].path(), Some(c.as_path()));
+    assert_eq!(last_message(&app), None);
+}
+
+/// A step onto a deleted file is refused once, and the next goes on past it.
+#[test]
+fn a_history_entry_the_backend_does_not_have_is_dropped() {
+    let (mut app, [a, b, c]) = walked();
+    app.dispatch(Command::JumpBack);
+
+    answer_missing(&mut app, &b);
+    app.observe_navigation();
+
+    assert_eq!(app.tabs[app.active].path(), Some(c.as_path()));
+    assert!(
+        last_message(&app).is_some_and(|message| message.contains("no longer exists")),
+        "{:?}",
+        last_message(&app)
+    );
+    app.dispatch(Command::JumpBack);
+    assert_eq!(app.tabs[app.active].path(), Some(a.as_path()));
+    app.dispatch(Command::JumpForward);
+    assert_eq!(app.tabs[app.active].path(), Some(c.as_path()));
+    app.dispatch(Command::JumpForward);
+    assert_eq!(
+        last_message(&app).as_deref(),
+        Some("nothing to go forward to")
+    );
+}
+
 #[test]
 fn a_server_link_opens_at_the_position_it_names() {
     let mut app = remote_app();

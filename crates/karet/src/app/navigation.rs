@@ -201,6 +201,13 @@ impl NavHistory {
             .any(|point| point.path == path && point.version == Some(version))
     }
 
+    /// Drop every entry in `path`, which turned out not to exist.
+    fn forget(&mut self, path: &Path) {
+        self.back.retain(|point| point.path != path);
+        self.forward.retain(|point| point.path != path);
+        self.current.take_if(|point| point.path == path);
+    }
+
     /// How many entries each direction holds, `(back, forward)`.
     #[cfg(test)]
     pub(crate) fn depth(&self) -> (usize, usize) {
@@ -302,11 +309,14 @@ impl App {
         let pane = self.focus_pane();
         let history = self.nav_history.entry(pane).or_default();
         // Never resurrect a file deleted since: `open_file` would happily produce
-        // an empty phantom buffer for it.
+        // an empty phantom buffer for it. This machine's disk cannot say so for a
+        // remote workspace; there the backend refuses the step once it is taken.
+        let remote = self.workspace_remote;
+        let live = |path: &Path| remote || path.exists();
         let target = if back {
-            history.back(Path::exists)
+            history.back(live)
         } else {
-            history.forward(Path::exists)
+            history.forward(live)
         };
         let Some(target) = target else {
             let message = if back {
@@ -319,8 +329,23 @@ impl App {
         };
         // Deliberately not `jump_to_location`: that would record this step as a
         // new jump and spend the forward history.
-        self.focus_by_file_line(&target.path, target.position, true);
+        let open = |app: &mut Self| app.focus_by_file_line(&target.path, target.position, true);
+        if remote {
+            let direction = if back { "back" } else { "forward" };
+            let missing = format!("go {direction}: {} no longer exists", target.path.display());
+            self.open_existing(&target.path, missing, open);
+        } else {
+            open(self);
+        }
         self.settle_navigation();
+    }
+
+    /// Drop `path`, which turned out not to exist, from every pane's history, so
+    /// neither direction offers it again.
+    pub(super) fn forget_navigation(&mut self, path: &Path) {
+        for history in self.nav_history.values_mut() {
+            history.forget(path);
+        }
     }
 
     /// Carry every pane's history entries in `doc` across `edits`, which took its

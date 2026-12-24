@@ -268,8 +268,10 @@ kmux declares its revision, `--client-exec` is the way to run a split session.
   that exists only in the workspace is not drawn there. Opened on its own, an
   image comes from the backend.
 - **A file that must exist is found missing late.** A link, the file behind a
-  diff, or a reopened tab shows a reserved tab at once; when the backend answers
-  that there is no such file, the tab goes away and a notification says so.
+  diff, a reopened tab, or a Go Back or Go Forward step shows a reserved tab at
+  once; when the backend answers that there is no such file, the tab goes away
+  and a notification says so. Beside the workspace, Go Back and Go Forward skip
+  such a file instead; here the next press goes on past it.
 - **Path canonicalization is lexical on a client.** `fs::canonicalize` cannot
   resolve a path that is not on this machine, so tab de-duplication compares
   lexically. Two spellings of one file that differ only through a symlink would
