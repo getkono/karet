@@ -14,7 +14,7 @@ use crate::overlay::Overlay;
 
 impl App {
     /// The resolved settings of the active tab's document, once it is open.
-    fn active_document_settings(&self) -> Option<DocumentSettings> {
+    pub(super) fn active_document_settings(&self) -> Option<DocumentSettings> {
         let doc = self.tabs.get(self.active).and_then(App::tab_doc)?;
         self.docs.settings.get(&doc).copied()
     }
