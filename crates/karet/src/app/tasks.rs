@@ -81,6 +81,9 @@ impl App {
     /// A lean build has no integrated terminal for a task to run in.
     #[cfg(not(feature = "terminal"))]
     pub(super) fn run_task(&mut self, _label: &str) {
+        if self.refuse_remote_task() {
+            return;
+        }
         self.notify(
             Report::Failure,
             NotificationKind::System,

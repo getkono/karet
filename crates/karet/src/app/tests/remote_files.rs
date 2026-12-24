@@ -101,11 +101,11 @@ fn a_closed_tab_reopens_and_the_rest_stay_remembered() {
     app.reopen_closed_tab();
 
     assert_eq!(app.tabs[app.active].path(), Some(second.as_path()));
-    assert_eq!(app.closed, [first.clone()]);
+    assert_eq!(app.closed, std::slice::from_ref(&first));
 
     // A file deleted since is refused once, not offered again.
     answer_missing(&mut app, &second);
-    assert_eq!(app.closed, [first.clone()]);
+    assert_eq!(app.closed, std::slice::from_ref(&first));
     app.reopen_closed_tab();
     assert_eq!(app.tabs[app.active].path(), Some(first.as_path()));
 }
@@ -200,7 +200,7 @@ fn a_task_is_refused() -> std::io::Result<()> {
     app.run_task("build");
 
     assert!(last_message(&app).is_some_and(|message| message.contains("remote session")));
-    assert!(app.all_tabs().all(|tab| !tab.is_terminal()));
+    assert!(app.all_tabs().all(|tab| matches!(tab.kind, TabKind::Welcome)));
     assert!(!ran.exists());
     Ok(())
 }
