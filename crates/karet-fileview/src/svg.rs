@@ -12,13 +12,22 @@
 //!
 //! A document that would bring down the process rather than fail is refused: one whose
 //! shapes, at the size asked for, reach so far that the renderer's arithmetic overflows,
-//! and one that needs more memory than any real picture does. The renderer aborts on
-//! both, which no caller could catch.
+//! one that needs more memory than any real picture does, and one whose elements nest,
+//! or refer to each other, more than [`MAX_DEPTH`] deep. The renderer aborts on all
+//! three, which no caller could catch.
 //!
 //! Both steps can take a while for a large document, so an interactive caller runs
-//! them off its UI thread.
+//! them off its UI thread. They recurse into the document, and so does dropping an
+//! [`Svg`]: a caller that takes any document does all three on a thread with a stack of
+//! [`STACK_SIZE`].
 
+mod depth;
+
+use std::sync::Arc;
 use std::sync::LazyLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering;
 
 use resvg::tiny_skia::Color;
 use resvg::tiny_skia::Pixmap;
@@ -49,6 +58,20 @@ const MAX_CURVE_REACH: f32 = 131_072.0;
 /// only once their bounds overflow 32 bits, from about 2^29 pixels.
 const MAX_LINE_REACH: f32 = 16_777_216.0;
 
+/// The most levels deep a document may be. A level is an element inside another, or a
+/// step to an element that another is drawn with: its pattern, clip path, mask, filter,
+/// marker or `use` target. The levels of an SVG image embedded in it add to its own.
+pub const MAX_DEPTH: u32 = 4096;
+
+/// The stack a thread needs to parse, draw and drop any document up to [`MAX_DEPTH`]
+/// levels deep, in bytes. The costliest level found, a pattern filled with another, takes
+/// under 7 KiB in a build without optimization, and 3 KiB in one with it.
+pub const STACK_SIZE: usize = 64 * 1024 * 1024;
+
+/// What an embedded SVG image counts for on top of its own levels: parsing starts afresh
+/// for it, which takes as much stack as a few levels do.
+const EMBEDDED_LEVELS: u32 = 4;
+
 /// The installed fonts, read when a document's text first needs one.
 static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
 
@@ -63,6 +86,9 @@ pub enum SvgError {
     /// The images embedded in the document decode to more than [`MAX_PIXELS`].
     #[error("the embedded images are too large")]
     EmbeddedTooLarge,
+    /// The document is more than [`MAX_DEPTH`] levels deep.
+    #[error("elements nest or refer to each other too deeply to be drawn")]
+    TooDeep,
     /// The size asked for is zero, or more than [`MAX_PIXELS`].
     #[error("cannot draw at {0}×{1} pixels")]
     Size(u32, u32),
@@ -88,12 +114,50 @@ pub struct Svg {
 /// catch it.
 ///
 /// # Errors
-/// Returns [`SvgError::Parse`] if `source` is not a well-formed SVG document, and
+/// Returns [`SvgError::Parse`] if `source` is not a well-formed SVG document,
+/// [`SvgError::TooDeep`] if it is more than [`MAX_DEPTH`] levels deep, and
 /// [`SvgError::EmbeddedTooLarge`] if the images embedded in it are too large to decode.
 pub fn parse(source: &str) -> Result<Svg, SvgError> {
+    // What is not XML has no depth, and the parser says what is wrong with it.
+    let own_depth = depth::measure(source).unwrap_or_default();
+    if own_depth > MAX_DEPTH {
+        return Err(SvgError::TooDeep);
+    }
+    // An embedded document is parsed while the one around it is. Where in that one it
+    // stands is not known here, so it counts as standing at the deepest point.
+    let depth_so_far = AtomicU32::new(own_depth);
+    let too_deep = AtomicBool::new(false);
+    let default_resolver = usvg::ImageHrefResolver::default_data_resolver();
+    let resolve_data =
+        |mime: &str, data: Arc<Vec<u8>>, options: &usvg::Options, resolvers: &usvg::Resolvers| {
+            if !matches!(mime, "image/svg+xml" | "text/plain") {
+                return default_resolver(mime, data, options, resolvers);
+            }
+            // Compressed SVG is not supported; left to the parser, it would be read unmeasured
+            // where another crate turns that feature of it on.
+            if data.starts_with(&[0x1f, 0x8b]) {
+                return None;
+            }
+            let levels = std::str::from_utf8(&data).ok().and_then(depth::measure);
+            let Some(levels) = levels else {
+                return default_resolver(mime, data, options, resolvers);
+            };
+            let outside = depth_so_far.load(Ordering::Relaxed);
+            let depth = outside
+                .saturating_add(levels)
+                .saturating_add(EMBEDDED_LEVELS);
+            if depth > MAX_DEPTH {
+                too_deep.store(true, Ordering::Relaxed);
+                return None;
+            }
+            depth_so_far.store(depth, Ordering::Relaxed);
+            let image = default_resolver(mime, data, options, resolvers);
+            depth_so_far.store(outside, Ordering::Relaxed);
+            image
+        };
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
-            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_data: Box::new(resolve_data),
             // The default opens the path it is given.
             resolve_string: Box::new(|_, _, _| None),
         },
@@ -101,6 +165,9 @@ pub fn parse(source: &str) -> Result<Svg, SvgError> {
     };
     let tree = usvg::Tree::from_str(source, &usvg::Options::default(), &resolvers)
         .map_err(|error| SvgError::Parse(error.to_string()))?;
+    if too_deep.load(Ordering::Relaxed) {
+        return Err(SvgError::TooDeep);
+    }
     if embedded_pixels(tree.root()) > f64::from(MAX_PIXELS) {
         return Err(SvgError::EmbeddedTooLarge);
     }
@@ -716,6 +783,76 @@ mod tests {
                 ),
                 "{attributes}"
             );
+        }
+    }
+
+    /// `length` patterns, each filled with the one before it and the first one red, and a
+    /// square filled with the last: every link is two levels.
+    fn pattern_chain(length: usize) -> String {
+        let mut body = String::new();
+        let mut fill = "red".to_owned();
+        for link in 0..length {
+            body.push_str(&format!(
+                r#"<pattern id="p{link}" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="{fill}"/></pattern>"#
+            ));
+            fill = format!("url(#p{link})");
+        }
+        document(&format!(
+            r#"{body}<rect width="10" height="10" fill="{fill}"/>"#
+        ))
+    }
+
+    /// What `draw` returns, run on the stack callers are told to provide.
+    fn on_the_documented_stack<T: Send + 'static>(
+        draw: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn(draw)
+            .ok()?
+            .join()
+            .ok()
+    }
+
+    #[test]
+    fn a_reference_chain_is_drawn_up_to_the_limit_and_refused_past_it() {
+        let deepest = pattern_chain(MAX_DEPTH as usize / 2 - 2);
+        assert!(depth::measure(&deepest).is_some_and(|depth| depth > MAX_DEPTH - 4));
+        let pixel = on_the_documented_stack(move || drawn(&deepest, (10, 10), (5, 5)));
+        assert_eq!(pixel, Some(Some([255, 0, 0, 255])));
+
+        // The second overflowed a 64 MiB stack when it was not refused.
+        for length in [MAX_DEPTH as usize / 2, 20_000] {
+            let chain = pattern_chain(length);
+            assert!(matches!(parse(&chain), Err(SvgError::TooDeep)), "{length}");
+        }
+    }
+
+    #[test]
+    fn an_embedded_documents_depth_adds_to_the_one_around_it() {
+        let around = |image: &str, chain: &str| chain.replace("</svg>", &format!("{image}</svg>"));
+        let half = pattern_chain(MAX_DEPTH as usize / 4);
+        let long = pattern_chain(MAX_DEPTH as usize / 2);
+        // Side by side, the images are drawn one after the other.
+        let image = nested_image(&half);
+        let beside = document(&image.repeat(3));
+        let parsed = on_the_documented_stack(move || parse(&beside).map(drop));
+        assert!(matches!(parsed, Some(Ok(()))), "{parsed:?}");
+
+        let filter = document(&format!(
+            r#"<filter id="f">{}</filter><rect width="9" height="9" filter="url(#f)"/>"#,
+            nested_image(&long).replace("<image", "<feImage")
+        ));
+        let untyped = nested_image(&long).replace("image/svg+xml", "text/plain");
+        for source in [
+            around(&image, &half),
+            document(&nested_image(&around(&image, &half))),
+            document(&nested_image(&long)),
+            document(&untyped),
+            filter,
+        ] {
+            let parsed = on_the_documented_stack(move || parse(&source).map(drop));
+            assert!(matches!(parsed, Some(Err(SvgError::TooDeep))), "{parsed:?}");
         }
     }
 

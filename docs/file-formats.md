@@ -252,8 +252,10 @@ the size of the pane, so it is as sharp as the terminal allows, up to 4,000,000 
   reason below the last good picture: a curve reaching more than 131,072 pixels from the
   picture's corner at the size it is drawn (a straight-edged shape, 16,777,216), a
   pattern whose tile is more than 4096×4096 pixels there (often a missing
-  `patternUnits="userSpaceOnUse"`), or layers, masks and filters that would hold more
-  than 1 GiB of pixels at once.
+  `patternUnits="userSpaceOnUse"`), layers, masks and filters that would hold more than
+  1 GiB of pixels at once, or elements more than 4,096 levels deep, counting both one
+  inside another and one drawn with another (a pattern filled with a pattern, say). An
+  embedded SVG image's levels add to those of the document around it.
 
 Without the `svg` feature an SVG file is text only. An SVG inside a Markdown document is
 still a chip.
