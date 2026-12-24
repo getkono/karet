@@ -638,6 +638,7 @@ fn closing_a_converting_docx_preview_cancels_the_conversion() {
         SessionEvent::DocumentConverted {
             path: file.clone(),
             markdown: Ok("# Report".to_string()),
+            len: 0,
         },
     );
     assert!(
@@ -682,6 +683,7 @@ fn reopening_the_same_docx_focuses_the_existing_tab() {
         SessionEvent::DocumentConverted {
             path: file.clone(),
             markdown: Ok("# Report".to_string()),
+            len: 0,
         },
     );
     assert_eq!(

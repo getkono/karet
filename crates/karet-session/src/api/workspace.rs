@@ -29,9 +29,13 @@ pub struct PathClass {
     pub len: u64,
     /// The leading bytes classification was decided from.
     pub head: Vec<u8>,
+    /// Whether the path itself is a symbolic link, whatever it leads to.
+    #[serde(default)]
+    pub is_symlink: bool,
 }
 
-/// A chunk of a workspace file's bytes, answering [`Command::ReadFileBytes`].
+/// A chunk of a workspace file's bytes, answering [`Command::ReadFileBytes`] or
+/// [`Command::ReadPreviewImage`].
 ///
 /// Media is read in chunks rather than whole so a large PDF cannot monopolize
 /// the connection ahead of an interactive edit.
@@ -43,6 +47,12 @@ pub struct FileChunk {
     pub bytes: Vec<u8>,
     /// The file's total length, so a client can size its buffer up front.
     pub total_len: u64,
+    /// When the file was last modified, in nanoseconds since the Unix epoch.
+    ///
+    /// Two chunks that agree on this and on `total_len` came from the same
+    /// contents, as far as the filesystem can tell. `None` where it cannot.
+    #[serde(default)]
+    pub modified_nanos: Option<u64>,
 }
 
 impl FileChunk {
@@ -137,6 +147,7 @@ mod tests {
             offset: 8,
             bytes: vec![0; 4],
             total_len: 12,
+            modified_nanos: None,
         };
 
         assert!(chunk.is_final());
@@ -148,6 +159,7 @@ mod tests {
             offset: 0,
             bytes: vec![0; 4],
             total_len: 12,
+            modified_nanos: None,
         };
 
         assert!(!chunk.is_final());
@@ -161,6 +173,7 @@ mod tests {
             offset: 0,
             bytes: Vec::new(),
             total_len: 0,
+            modified_nanos: None,
         };
 
         assert!(chunk.is_final());

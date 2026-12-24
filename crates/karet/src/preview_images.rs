@@ -14,6 +14,10 @@
 //! - decoding runs on one background thread and lands through the event loop, which
 //!   repaints; files over the size guard or the pixel cap stay chips, and a file that
 //!   has since become a symlink is refused, not followed;
+//! - a workspace on another machine is read through its backend, never from this
+//!   disk: the same header, then the same whole file once painted, fetched in chunks
+//!   and held to the same limits, with containment judged where the files are
+//!   ([`cache`]). Until the header arrives the image is a chip;
 //! - decoded pixels are budgeted, oldest-first, and an evicted image reloads on sight;
 //!   the images on screen are never evicted, so a screen over budget runs over it;
 //! - an image takes its native size on the terminal's real cell size; on a terminal
@@ -63,6 +67,9 @@ impl PreviewImages {
 
     /// Nothing is ever decoded, so nothing is evicted.
     pub(crate) fn end_frame(&self) {}
+
+    /// Nothing is ever read, from this disk or through a backend.
+    pub(crate) fn read_through_backend(&self) {}
 
     /// Nothing is ever painted, so there is nothing to configure.
     pub(crate) fn configure(&self, _kitty: bool, _cell_px: (u32, u32)) {}

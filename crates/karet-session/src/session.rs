@@ -603,6 +603,15 @@ impl Session {
                     len,
                 });
             },
+            WorkspaceCommand::ReadPreviewImage { path, offset, len } => {
+                self.submit_fs(FsJob::ReadPreviewImage {
+                    id,
+                    roots: self.config.roots.clone(),
+                    path,
+                    offset,
+                    len,
+                });
+            },
             WorkspaceCommand::ListFiles { limit } => self.list_files(id, limit),
             WorkspaceCommand::ReadDirectory {
                 path,

@@ -110,6 +110,7 @@ fn classify_as(app: &mut App, backend: &RecordingBackend, path: &Path, kind: Fil
                 kind,
                 len: 5,
                 head: b"text\n".to_vec(),
+                is_symlink: false,
             }),
         },
     );
@@ -247,6 +248,7 @@ fn a_text_open_that_is_not_utf8_reads_its_bytes_into_the_hex_view() {
                 offset: 0,
                 bytes: vec![0xe9, b'\n'],
                 total_len: 2,
+                modified_nanos: None,
             }),
         },
     );
@@ -277,6 +279,7 @@ fn media_open_in_two_panes_fills_both_and_keeps_their_views() {
                 offset: 0,
                 bytes: vec![7, 7],
                 total_len: 2,
+                modified_nanos: None,
             }),
         },
     );
@@ -325,6 +328,7 @@ fn a_classified_binary_file_has_its_bytes_requested_and_rendered() {
                 kind: FileKind::Binary,
                 len: 4,
                 head: vec![0, 1, 2, 3],
+                is_symlink: false,
             }),
         },
     );
@@ -337,6 +341,7 @@ fn a_classified_binary_file_has_its_bytes_requested_and_rendered() {
                 offset: 0,
                 bytes: vec![0, 1, 2, 3],
                 total_len: 4,
+                modified_nanos: None,
             }),
         },
     );
@@ -364,6 +369,7 @@ fn a_chunked_file_assembles_across_reads() {
                 kind: FileKind::Binary,
                 len: 6,
                 head: vec![1, 2, 3],
+                is_symlink: false,
             }),
         },
     );
@@ -384,6 +390,7 @@ fn a_chunked_file_assembles_across_reads() {
                     offset,
                     bytes,
                     total_len: 6,
+                    modified_nanos: None,
                 }),
             },
         );
@@ -414,6 +421,7 @@ fn a_lying_extension_is_corrected_by_the_backends_verdict() {
                 kind: FileKind::Binary,
                 len: 2,
                 head: vec![0, 1],
+                is_symlink: false,
             }),
         },
     );
@@ -426,6 +434,7 @@ fn a_lying_extension_is_corrected_by_the_backends_verdict() {
                 offset: 0,
                 bytes: vec![0, 1],
                 total_len: 2,
+                modified_nanos: None,
             }),
         },
     );

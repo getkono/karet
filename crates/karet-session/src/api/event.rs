@@ -820,6 +820,10 @@ pub enum Event {
         path: PathBuf,
         /// The markdown text, or a user-facing reason conversion failed.
         markdown: Result<String, String>,
+        /// The file's length in bytes (0 when it cannot be read), so a client
+        /// can describe a file that did not convert.
+        #[serde(default)]
+        len: u64,
     },
     /// An ad-hoc prepared diff, answering [`VcsCommand::PrepareDiff`] or
     /// [`VcsCommand::DiffWithRev`].
@@ -1246,7 +1250,8 @@ pub enum Event {
         /// Its classification, or why it could not be read.
         result: Result<PathClass, String>,
     },
-    /// A chunk of a file's bytes (answers [`Command::ReadFileBytes`]).
+    /// A chunk of a file's bytes (answers [`Command::ReadFileBytes`] and
+    /// [`Command::ReadPreviewImage`]).
     FileBytes {
         /// The file read.
         path: PathBuf,

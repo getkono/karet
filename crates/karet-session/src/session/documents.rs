@@ -837,17 +837,27 @@ impl Session {
         let events = self.events.clone();
         std::thread::spawn(move || {
             let markdown = convert_document_file(&path);
-            events.emit(Some(id), Event::DocumentConverted { path, markdown });
+            let len = file_len(&path);
+            events.emit(
+                Some(id),
+                Event::DocumentConverted {
+                    path,
+                    markdown,
+                    len,
+                },
+            );
         });
     }
 
     /// Without either conversion feature, report the build gap.
     #[cfg(not(any(feature = "docx", feature = "notebook")))]
     pub(super) fn convert_document(&mut self, id: RequestId, path: PathBuf) {
+        let len = file_len(&path);
         self.emit(
             Some(id),
             Event::DocumentConverted {
                 path,
+                len,
                 markdown: Err(
                     "this backend was built without document conversion (`docx`/`notebook` \
                      features)"
@@ -856,6 +866,11 @@ impl Session {
             },
         );
     }
+}
+
+/// The length of the file at `path`, 0 when it cannot be read.
+fn file_len(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |metadata| metadata.len())
 }
 
 /// One document → markdown, routed by extension (each format behind its

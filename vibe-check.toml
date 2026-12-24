@@ -36,9 +36,10 @@ deps = "none"             # dependency vulnerabilities are not a gate
 # which share `target/`.
 [[repo.command]]
 name = "file-lines"
-# xtask shells out to tokei, which `--skip-tools` leaves uninstalled. The
-# version matches the `cargo:tokei` pin in mise.toml, as a prebuilt binary.
-command = ["mise", "x", "aqua:XAMPPRocky/tokei@12.1.2", "--", "mise", "run", "--skip-tools", "file-lines"]
+# xtask shells out to tokei, which `--skip-tools` leaves uninstalled. It must be
+# the tool mise.toml names, at its version: the inner mise rebuilds PATH from
+# mise.toml and drops anything else the outer one provides (#865).
+command = ["mise", "x", "cargo:tokei", "--", "mise", "run", "--skip-tools", "file-lines"]
 group = "cargo"
 
 [[repo.command]]

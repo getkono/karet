@@ -559,11 +559,12 @@ pub(crate) fn place_fill(
 
 impl Tab {
     /// Build a tab from a title and content.
+    ///
+    /// The disk is not consulted: only the app knows which machine the tab's file
+    /// is on, so it fills in [`is_symlink`](Self::is_symlink) (see
+    /// `crate::app::open`).
     #[must_use]
     pub fn new(title: impl Into<String>, kind: TabKind) -> Self {
-        let is_symlink = tab_kind_path(&kind)
-            .and_then(|path| std::fs::symlink_metadata(path).ok())
-            .is_some_and(|metadata| metadata.file_type().is_symlink());
         Self {
             title: title.into(),
             kind,
@@ -573,7 +574,7 @@ impl Tab {
             saving_since: None,
             find: None,
             is_preview: false,
-            is_symlink,
+            is_symlink: false,
             conflict_decorations: None,
             markdown_table_lines: std::sync::Arc::default(),
             markdown_preview: None,
@@ -871,8 +872,8 @@ impl Tab {
     }
 
     /// Point a file-backed tab at `path`, where its file now lives (a rename or
-    /// move), refreshing the title and symlink flag. Tabs with no file behind
-    /// them are left alone.
+    /// move), refreshing the title. The symlink flag is kept, since a link moves
+    /// as a link. Tabs with no file behind them are left alone.
     ///
     /// A code tab's file type follows the new path only within the document's
     /// format, which the session fixed when it loaded the file and a rename does
@@ -899,8 +900,6 @@ impl Tab {
         };
         if let Some(p) = target {
             *p = path.to_path_buf();
-            self.is_symlink = std::fs::symlink_metadata(path)
-                .is_ok_and(|metadata| metadata.file_type().is_symlink());
             if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
                 self.title = name.to_string();
             }
@@ -928,34 +927,6 @@ pub(crate) fn terminal_title(pane: &crate::terminal::TerminalPane) -> String {
         format!("{base} (exited)")
     } else {
         base
-    }
-}
-
-fn tab_kind_path(kind: &TabKind) -> Option<&Path> {
-    match kind {
-        TabKind::Code { path, .. }
-        | TabKind::MarkdownPreview { path, .. }
-        | TabKind::Hex { path, .. }
-        | TabKind::Placeholder { path, .. } => Some(path),
-        #[cfg(feature = "images")]
-        TabKind::Image { path, .. } => Some(path),
-        #[cfg(feature = "pdf")]
-        TabKind::Document { path, .. } => Some(path),
-        TabKind::Diff { path, .. } => Some(path),
-        TabKind::Welcome
-        | TabKind::LanguageServers(_)
-        | TabKind::StashPreview { .. }
-        | TabKind::ServerLog { .. }
-        | TabKind::Seam(_)
-        | TabKind::Graph { .. }
-        | TabKind::LoadedConfig { .. }
-        | TabKind::LatexPreview { .. }
-        | TabKind::CommitLoading { .. }
-        | TabKind::Commit { .. }
-        | TabKind::Compare { .. }
-        | TabKind::CommitGraph { .. } => None,
-        #[cfg(feature = "terminal")]
-        TabKind::Terminal(_) => None,
     }
 }
 

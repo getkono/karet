@@ -3,6 +3,7 @@
 //! not start here, and the explorer's listing says what is a directory.
 
 use karet_session::api::PathMutation;
+use karet_session::api::WorkspaceCommand;
 
 use super::support::*;
 use crate::app::*;
@@ -14,6 +15,14 @@ fn remote_app() -> App {
     let mut app = app_at(PathBuf::from(ROOT));
     app.mark_workspace_remote();
     app
+}
+
+/// [`remote_app`], with the backend at hand to see what was asked of it.
+fn recording_app() -> (App, Arc<RecordingBackend>) {
+    let backend = Arc::new(RecordingBackend::new());
+    let mut app = remote_app();
+    app.backend = Some(backend.clone());
+    (app, backend)
 }
 
 /// Answer the classification in flight for `path` the way a backend does when
@@ -318,4 +327,327 @@ fn a_dotted_directory_is_copied_under_a_directorys_name() {
     app.explorer_copy_files();
     let kept = app.explorer_clipboard.as_ref();
     assert!(kept.is_some_and(|clipboard| clipboard.dirs.contains(&source)));
+}
+
+/// A root this machine has, holding a file of the same name as the workspace's:
+/// whatever it says about that file is about another one.
+#[cfg(feature = "docx")]
+#[test]
+fn a_failed_conversion_shows_the_length_the_backend_measured() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let present = dir.path().join("report.docx");
+    std::fs::write(&present, "nine byte")?;
+    for path in [present, Path::new(ROOT).join("report.docx")] {
+        let mut app = remote_app();
+        app.open_path(&path);
+        app.pending_classify.clear();
+        app.tabs[app.active].size_unchecked = false;
+        app.register_doc(app.active);
+        let request = app.pending_conversions.keys().next().copied();
+        assert!(request.is_some(), "the conversion was asked for");
+
+        app.on_backend_event(
+            request,
+            SessionEvent::DocumentConverted {
+                path: path.clone(),
+                markdown: Err("could not convert".to_owned()),
+                len: 4321,
+            },
+        );
+
+        assert!(
+            matches!(
+                app.tabs[app.active].kind,
+                TabKind::Placeholder { len: 4321, .. }
+            ),
+            "{}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Tell the app that `path` is a link, or is not, as a backend classifying it does.
+fn answer_symlink(app: &mut App, id: Option<RequestId>, path: &Path, is_symlink: bool) {
+    app.on_backend_event(
+        id,
+        SessionEvent::PathClassified {
+            path: path.to_path_buf(),
+            result: Ok(karet_session::api::PathClass {
+                kind: karet_filetype::classify_ignoring_size(path, &[]),
+                len: 3,
+                head: Vec::new(),
+                is_symlink,
+            }),
+        },
+    );
+}
+
+/// The last classification asked for, and what it was of.
+fn last_classification(backend: &RecordingBackend) -> Option<(RequestId, PathBuf)> {
+    backend
+        .sent
+        .lock()
+        .ok()?
+        .iter()
+        .rev()
+        .find_map(|(id, sent)| {
+            let SessionCommand::Workspace(WorkspaceCommand::ClassifyPath { path, .. }) = sent
+            else {
+                return None;
+            };
+            Some((*id, path.clone()))
+        })
+}
+
+/// The backend marks a tab, whatever a file of the same name here is.
+#[cfg(unix)]
+#[test]
+fn a_tabs_symlink_flag_is_the_backends_answer() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("target.rs"), "x\n")?;
+    let local_link = dir.path().join("alias.rs");
+    std::os::unix::fs::symlink("target.rs", &local_link)?;
+
+    // Beside the workspace, the disk marks the tab at once.
+    let mut app = app_at(dir.path().to_path_buf());
+    app.open_path(&local_link);
+    assert!(app.tabs[app.active].is_symlink);
+    let plain = dir.path().join("plain.rs");
+    std::fs::write(&plain, "x\n")?;
+    app.open_path(&plain);
+    assert!(!app.tabs[app.active].is_symlink);
+
+    let mut app = app_at(dir.path().to_path_buf());
+    app.mark_workspace_remote();
+    app.open_path(&local_link);
+    assert!(!app.tabs[app.active].is_symlink, "this disk is not asked");
+    let id = app.classification_in_flight(&local_link);
+    answer_symlink(&mut app, id, &local_link, false);
+    assert!(!app.tabs[app.active].is_symlink);
+
+    for name in ["alias.rs", "alias.bin", "alias.docx"] {
+        let mut app = remote_app();
+        let path = Path::new(ROOT).join(name);
+        app.open_path(&path);
+        let id = app.classification_in_flight(&path);
+        answer_symlink(&mut app, id, &path, true);
+        assert!(app.tabs[app.active].is_symlink, "{name}");
+    }
+    Ok(())
+}
+
+/// The bytes replace the reserved tab, which must not lose what is known of it.
+#[cfg(feature = "images")]
+#[test]
+fn a_symlink_stays_marked_once_its_bytes_arrive() {
+    let mut app = remote_app();
+    let path = Path::new(ROOT).join("alias.png");
+    app.open_path(&path);
+    let id = app.classification_in_flight(&path);
+    answer_symlink(&mut app, id, &path, true);
+    let read = app.pending_bytes.keys().copied().next();
+    assert!(read.is_some(), "the bytes were asked for");
+    app.on_backend_event(
+        read,
+        SessionEvent::FileBytes {
+            path: path.clone(),
+            result: Ok(karet_session::api::FileChunk {
+                offset: 0,
+                bytes: vec![1, 2, 3],
+                total_len: 3,
+                modified_nanos: None,
+            }),
+        },
+    );
+
+    assert!(app.pending_bytes.is_empty());
+    assert!(app.tabs[app.active].is_symlink);
+}
+
+/// A second view of a document is of the same file.
+#[test]
+fn a_split_view_keeps_the_symlink_flag() {
+    let mut app = remote_app();
+    let path = Path::new(ROOT).join("alias.rs");
+    app.open_path(&path);
+    let id = app.classification_in_flight(&path);
+    answer_symlink(&mut app, id, &path, true);
+
+    app.dispatch(Command::SplitRight);
+
+    let marked: Vec<bool> = app.all_tabs().map(|tab| tab.is_symlink).collect();
+    assert_eq!(marked, [true, true]);
+}
+
+#[test]
+fn a_moved_tab_asks_the_backend_about_its_new_path() {
+    let (mut app, backend) = recording_app();
+    let (from, to) = (Path::new(ROOT).join("a.rs"), Path::new(ROOT).join("b.rs"));
+    app.open_path(&from);
+    let id = app.classification_in_flight(&from);
+    answer_symlink(&mut app, id, &from, true);
+
+    app.retarget_open_paths(&from, &to);
+
+    assert!(app.tabs[app.active].is_symlink, "a link moves as a link");
+    let asked = last_classification(&backend);
+    assert_eq!(asked.as_ref().map(|(_, path)| path), Some(&to));
+    answer_symlink(&mut app, asked.map(|(id, _)| id), &to, false);
+    assert!(!app.tabs[app.active].is_symlink);
+}
+
+/// No open classifies the file behind a diff, so showing it asks.
+#[test]
+fn a_diff_tab_is_marked_by_the_backend() {
+    let (mut app, backend) = recording_app();
+    open_diff(&mut app);
+
+    let path = Path::new(ROOT).join("lib.rs");
+    let asked = last_classification(&backend);
+    assert_eq!(asked.as_ref().map(|(_, asked)| asked), Some(&path));
+    answer_symlink(&mut app, asked.map(|(id, _)| id), &path, true);
+
+    assert!(app.tabs[app.active].is_symlink);
+}
+
+/// Stepping re-targets the diff tab in place, so the last file's mark goes with it.
+#[test]
+fn a_diff_tab_stepped_to_another_file_is_marked_for_that_file() {
+    let (mut app, backend) = recording_app();
+    app.scm.changes = vec![
+        change("a.rs", StatusKind::Modified),
+        change("b.rs", StatusKind::Modified),
+    ];
+    app.sidebar_panel = SidebarPanel::SourceControl;
+    app.dispatch(Command::SidebarActivate);
+    let first = last_classification(&backend).map(|(id, _)| id);
+    answer_symlink(&mut app, first, &Path::new(ROOT).join("a.rs"), true);
+    assert!(app.tabs[app.active].is_symlink);
+
+    app.dispatch(Command::NextChangedFile);
+
+    assert!(
+        !app.tabs[app.active].is_symlink,
+        "that was the other file's"
+    );
+    let path = Path::new(ROOT).join("b.rs");
+    let asked = last_classification(&backend);
+    assert_eq!(asked.as_ref().map(|(_, asked)| asked), Some(&path));
+    answer_symlink(&mut app, asked.map(|(id, _)| id), &path, true);
+    assert!(app.tabs[app.active].is_symlink);
+}
+
+/// Beside the workspace the disk marks each file as the diff tab steps to it.
+#[cfg(unix)]
+#[test]
+fn a_local_diff_tab_is_marked_from_the_disk_as_it_steps() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "x\n")?;
+    std::os::unix::fs::symlink("a.rs", dir.path().join("b.rs"))?;
+    let mut app = app_at(dir.path().to_path_buf());
+    app.scm.changes = vec![
+        change("a.rs", StatusKind::Modified),
+        change("b.rs", StatusKind::Modified),
+    ];
+    app.sidebar_panel = SidebarPanel::SourceControl;
+    app.dispatch(Command::SidebarActivate);
+    assert!(!app.tabs[app.active].is_symlink);
+
+    app.dispatch(Command::NextChangedFile);
+    assert!(app.tabs[app.active].is_symlink);
+    app.dispatch(Command::PrevChangedFile);
+    assert!(!app.tabs[app.active].is_symlink);
+    Ok(())
+}
+
+/// Nothing classifies a document or a conversion again once it is opened past the
+/// guard, so the placeholder's mark is all the new tab has to go on.
+#[test]
+fn a_link_opened_anyway_stays_marked() {
+    let too_large = |app: &App| {
+        matches!(
+            app.tabs[app.active].kind,
+            TabKind::Placeholder {
+                kind: FileKind::TooLarge { .. },
+                ..
+            }
+        )
+    };
+    for name in ["alias.rs", "alias.docx"] {
+        let mut app = remote_app();
+        let path = Path::new(ROOT).join(name);
+        app.open_path(&path);
+        let id = app.classification_in_flight(&path);
+        let len = karet_filetype::SIZE_GUARD + 1;
+        app.on_backend_event(
+            id,
+            SessionEvent::PathClassified {
+                path: path.clone(),
+                result: Ok(karet_session::api::PathClass {
+                    kind: FileKind::TooLarge { len },
+                    len,
+                    head: Vec::new(),
+                    is_symlink: true,
+                }),
+            },
+        );
+        assert!(too_large(&app), "{name}");
+        assert!(app.tabs[app.active].is_symlink, "{name}");
+
+        app.dispatch(Command::OpenAnyway);
+
+        assert!(!too_large(&app), "{name}");
+        assert!(app.tabs[app.active].is_symlink, "{name}");
+    }
+}
+
+/// The size guard's own stat, beside the workspace, replaces a text tab in place.
+#[cfg(unix)]
+#[test]
+fn a_link_the_local_size_guard_stops_stays_marked() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::File::create(dir.path().join("big.txt"))?.set_len(karet_filetype::SIZE_GUARD + 1)?;
+    let link = dir.path().join("alias.txt");
+    std::os::unix::fs::symlink("big.txt", &link)?;
+    let mut app = app_at(dir.path().to_path_buf());
+    let mut tab = Tab::open(&link);
+    tab.is_symlink = true;
+
+    app.push_tab(tab);
+
+    assert!(matches!(
+        app.tabs[app.active].kind,
+        TabKind::Placeholder {
+            kind: FileKind::TooLarge { .. },
+            ..
+        }
+    ));
+    assert!(app.tabs[app.active].is_symlink);
+    Ok(())
+}
+
+/// Nor does anything classify a document the backend opened to edit it.
+#[test]
+fn a_document_a_workspace_edit_opened_is_marked_by_the_backend() {
+    let (mut app, backend) = recording_app();
+    let path = Path::new(ROOT).join("alias.rs");
+    app.on_backend_event(
+        None,
+        SessionEvent::WorkspaceEdit {
+            applied: karet_session::AppliedWorkspaceEdit {
+                result: karet_core::ApplyWorkspaceEditResult::applied(),
+                edited: vec![path.clone()],
+                opened: vec![(DocumentId(43), path.clone())],
+                ..karet_session::AppliedWorkspaceEdit::default()
+            },
+        },
+    );
+
+    let asked = last_classification(&backend);
+    assert_eq!(asked.as_ref().map(|(_, asked)| asked), Some(&path));
+    answer_symlink(&mut app, asked.map(|(id, _)| id), &path, true);
+
+    let marked = app.all_tabs().find(|tab| tab.path() == Some(&path));
+    assert!(marked.is_some_and(|tab| tab.is_symlink));
 }

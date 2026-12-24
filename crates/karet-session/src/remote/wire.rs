@@ -286,6 +286,52 @@ mod tests {
         Ok(())
     }
 
+    /// Answers from a peer built before a file's identity and size were reported
+    /// still decode: not a link, of unknown age, and of no known length.
+    #[test]
+    fn answers_without_the_newer_file_facts_decode_with_defaults() -> Result<(), RemoteError> {
+        #[derive(serde::Serialize)]
+        struct OlderClass {
+            kind: karet_filetype::FileKind,
+            len: u64,
+            head: Vec<u8>,
+        }
+        #[derive(serde::Serialize)]
+        struct OlderChunk {
+            offset: u64,
+            bytes: Vec<u8>,
+            total_len: u64,
+        }
+        #[derive(serde::Serialize)]
+        enum OlderEvent {
+            DocumentConverted {
+                path: std::path::PathBuf,
+                markdown: Result<String, String>,
+            },
+        }
+
+        let class: crate::api::PathClass = decode(&encode(&OlderClass {
+            kind: karet_filetype::FileKind::Binary,
+            len: 3,
+            head: vec![1],
+        })?)?;
+        assert_eq!((class.len, class.is_symlink), (3, false));
+
+        let chunk: crate::api::FileChunk = decode(&encode(&OlderChunk {
+            offset: 0,
+            bytes: vec![1, 2],
+            total_len: 2,
+        })?)?;
+        assert_eq!((chunk.total_len, chunk.modified_nanos), (2, None));
+
+        let event: Event = decode(&encode(&OlderEvent::DocumentConverted {
+            path: "report.docx".into(),
+            markdown: Err("no".to_owned()),
+        })?)?;
+        assert!(matches!(event, Event::DocumentConverted { len: 0, .. }));
+        Ok(())
+    }
+
     #[test]
     fn an_event_frame_round_trips_with_its_sequence_number() -> Result<(), RemoteError> {
         let frame = ServerFrame::Event {

@@ -453,6 +453,8 @@ async fn event_loop(
         // The visible line range is only known once the editor has been laid out,
         // so the backend hears about it after the frame that established it.
         app.report_viewports();
+        // Which preview images are on screen is known then too.
+        app.request_preview_images();
         app.dispatch_file_index_walk();
         // The graph view only learns its viewport height by being painted; top its
         // history up once that is known, so the first screen is already backed by more
