@@ -83,7 +83,7 @@ impl App {
         badges.extend(
             self.nested_repository_pending
                 .values()
-                .filter(|(_, since)| since.visible())
+                .filter(|(_, since)| since.visible_at(now))
                 .map(|(path, since)| {
                     (
                         path.clone(),

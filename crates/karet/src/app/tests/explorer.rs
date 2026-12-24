@@ -773,7 +773,8 @@ fn nested_repository_loading_badge_respects_the_shared_reveal_delay() {
     let nested = dir.join("nested");
     let mut app = app_at(dir.clone());
     app.sidebar_panel = SidebarPanel::Explorer;
-    let now = Instant::now();
+    // A frame time well behind the real clock: only `now` may decide.
+    let now = Instant::now() - 2 * crate::pending::LOADING_REVEAL_DELAY;
     app.nested_repository_pending.insert(
         RequestId(7),
         (
