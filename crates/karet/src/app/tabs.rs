@@ -45,7 +45,7 @@ impl App {
             self.select_tab(idx);
             return;
         }
-        let tab = Tab::open(path);
+        let tab = self.open_tab(path);
         self.push_tab(tab);
     }
 
@@ -80,7 +80,7 @@ impl App {
             }
             return;
         }
-        let mut tab = Tab::open(path);
+        let mut tab = self.open_tab(path);
         tab.is_preview = true;
         self.install_preview_tab(tab, steal_focus);
     }
@@ -190,10 +190,24 @@ impl App {
             }) => path.clone(),
             _ => return,
         };
-        let mut tab = Tab::open_ignoring_size(&path);
+        // A classification already in flight was asked with the guard on — the
+        // placeholder's own, sent when it registered. Its answer is "too large"
+        // again, and landing after this it would put the placeholder back over
+        // the tab the user just opened. Forgetting it drops that answer.
+        self.forget_guarded_classifications(&path);
+        let mut tab = self.open_tab_ignoring_size(&path);
         tab.view = self.alloc_view();
+        // Only a tab the client fills from raw bytes is classified; a document
+        // or a conversion is asked for when the tab registers.
+        let reads_bytes = matches!(tab.kind, TabKind::Hex { .. } | TabKind::Placeholder { .. });
         self.tabs[self.active] = tab;
         self.keyboard.focus_editor();
+        // Asked before registering: the reserved tab's own classification would
+        // apply the size guard again, and finding this one in flight it asks
+        // for nothing more.
+        if reads_bytes {
+            self.request_classification(&path, true);
+        }
         self.register_doc(self.active);
     }
 
@@ -374,6 +388,7 @@ impl App {
                 docs.push((doc, next));
             }
         }
+        self.retarget_content_requests(from, to);
         docs.sort_by_key(|(doc, _)| *doc);
         docs.dedup_by_key(|(doc, _)| *doc);
         for (doc, path) in docs {
@@ -676,11 +691,13 @@ impl App {
         self.reconcile_open_docs();
     }
 
-    /// Reopen the most recently closed file tab whose file still exists.
+    /// Reopen the most recently closed file tab whose file still exists. A remote
+    /// workspace answers whether it does, so there one file is tried at a time.
     pub(super) fn reopen_closed_tab(&mut self) {
         while let Some(path) = self.closed.pop() {
-            if path.is_file() {
-                self.open_path(&path);
+            if self.workspace_remote || path.is_file() {
+                let missing = format!("reopen: {} no longer exists", path.display());
+                self.open_existing(&path, missing, |app| app.open_path(&path));
                 return;
             }
         }

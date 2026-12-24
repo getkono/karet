@@ -508,6 +508,9 @@ pub(crate) enum DictionaryTarget {
 pub(crate) struct ExplorerFileClipboard {
     pub(crate) op: ExplorerFileOp,
     pub(crate) paths: Vec<PathBuf>,
+    /// The directories the explorer listed when the files were taken; a paste
+    /// may come after their rows are collapsed away.
+    pub(crate) dirs: std::collections::BTreeSet<PathBuf>,
 }
 
 /// The action dispatched by a positioned context-menu row.

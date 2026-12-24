@@ -288,7 +288,7 @@ impl App {
                 self.apply_language_server_plan(plan, servers, false);
             },
             ConfirmAction::OpenOutsideWorkspaceLink(path) => {
-                self.open_markdown_file_link(&path);
+                self.open_linked_file(&path, None);
             },
             ConfirmAction::CreateProjectDictionary { word, path } => {
                 self.create_project_dictionary(&word, &path);

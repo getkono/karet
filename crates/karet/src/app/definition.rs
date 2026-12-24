@@ -234,7 +234,7 @@ impl App {
     /// shows; any other file is read from disk once, however many locations it
     /// holds. A line that cannot be read previews as nothing rather than
     /// failing the picker: the location is still worth offering.
-    fn location_previews(&self, locations: &[Location]) -> Vec<String> {
+    pub(super) fn location_previews(&self, locations: &[Location]) -> Vec<String> {
         let mut files: HashMap<&Path, Option<Vec<String>>> = HashMap::new();
         locations
             .iter()
@@ -248,6 +248,11 @@ impl App {
                 });
                 let text = open.unwrap_or_else(|| {
                     let lines = files.entry(location.path.as_path()).or_insert_with(|| {
+                        // A remote file is not on this disk, and whatever is
+                        // under its path here is another file.
+                        if self.workspace_remote {
+                            return None;
+                        }
                         let text = std::fs::read_to_string(&location.path).ok()?;
                         Some(text.lines().map(str::to_string).collect())
                     });

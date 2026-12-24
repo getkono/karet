@@ -50,7 +50,20 @@ pub(crate) enum LinkError {
 }
 
 /// Validate `raw` and resolve relative file targets against `source`.
+///
+/// The workspace boundary is judged with this machine's symlinks resolved.
 pub(crate) fn resolve(raw: &str, source: &Path, root: &Path) -> Result<LinkTarget, LinkError> {
+    resolve_with(raw, source, root, canonical_nearest)
+}
+
+/// [`resolve`], putting each path in its canonical form through `canonical`:
+/// a workspace on another machine is not described by this one's symlinks.
+pub(crate) fn resolve_with(
+    raw: &str,
+    source: &Path,
+    root: &Path,
+    canonical: fn(&Path) -> PathBuf,
+) -> Result<LinkTarget, LinkError> {
     if raw.chars().any(char::is_control) {
         return Err(LinkError::ControlCharacter);
     }
@@ -85,8 +98,8 @@ pub(crate) fn resolve(raw: &str, source: &Path, root: &Path) -> Result<LinkTarge
         return Err(LinkError::Invalid);
     }
     let path = joined.to_file_path().map_err(|()| LinkError::Invalid)?;
-    let resolved_root = canonical_nearest(&root);
-    let resolved_path = canonical_nearest(&path);
+    let resolved_root = canonical(&root);
+    let resolved_path = canonical(&path);
     if !resolved_path.starts_with(&resolved_root) {
         return Ok(LinkTarget::OutsideWorkspaceFile(resolved_path));
     }
@@ -106,24 +119,26 @@ pub(crate) fn resolve(raw: &str, source: &Path, root: &Path) -> Result<LinkTarge
 /// A `file:` URI's fragment may name where to land, VS Code's way: `#L12` or
 /// `#L12,5` (one-based line, then column; the `L` is optional). It is returned
 /// zero-based beside the target; any other fragment is not a position.
+/// `canonical` is as for [`resolve_with`].
 pub(crate) fn resolve_absolute(
     raw: &str,
     root: &Path,
+    canonical: fn(&Path) -> PathBuf,
 ) -> Result<(LinkTarget, Option<karet_core::LineCol>), LinkError> {
     if raw.chars().any(char::is_control) {
         return Err(LinkError::ControlCharacter);
     }
     match explicit_scheme(raw).as_deref() {
         Some("file") => {},
-        Some(_) => return resolve(raw, root, root).map(|target| (target, None)),
+        Some(_) => return resolve_with(raw, root, root, canonical).map(|target| (target, None)),
         None => return Err(LinkError::Invalid),
     }
     let url = Url::parse(raw).map_err(|_| LinkError::Invalid)?;
     let path = url.to_file_path().map_err(|()| LinkError::Invalid)?;
     let position = url.fragment().and_then(fragment_position);
     let root = absolute(root).map_err(|_| LinkError::Invalid)?;
-    let resolved_root = canonical_nearest(&root);
-    let resolved_path = canonical_nearest(&path);
+    let resolved_root = canonical(&root);
+    let resolved_path = canonical(&path);
     if !resolved_path.starts_with(&resolved_root) {
         return Ok((LinkTarget::OutsideWorkspaceFile(resolved_path), position));
     }
@@ -274,7 +289,8 @@ mod tests {
         std::fs::write(root.join("src/lib.rs"), "")?;
         let file = Url::from_file_path(root.join("src/lib.rs")).map_err(|()| "not absolute")?;
 
-        let (inside, position) = resolve_absolute(&format!("{file}#L12,5"), &root)?;
+        let (inside, position) =
+            resolve_absolute(&format!("{file}#L12,5"), &root, canonical_nearest)?;
         let LinkTarget::WorkspaceFile { path, .. } = inside else {
             return Err("expected a workspace file".into());
         };
@@ -284,24 +300,24 @@ mod tests {
         let outside =
             Url::from_file_path(parent.path().join("elsewhere.rs")).map_err(|()| "not absolute")?;
         assert!(matches!(
-            resolve_absolute(outside.as_str(), &root)?,
+            resolve_absolute(outside.as_str(), &root, canonical_nearest)?,
             (LinkTarget::OutsideWorkspaceFile(_), None)
         ));
         assert!(matches!(
-            resolve_absolute("https://example.com/a", &root)?,
+            resolve_absolute("https://example.com/a", &root, canonical_nearest)?,
             (LinkTarget::ExternalUrl(_), None)
         ));
         assert_eq!(
-            resolve_absolute("javascript:alert(1)", &root),
+            resolve_absolute("javascript:alert(1)", &root, canonical_nearest),
             Err(LinkError::UnsupportedScheme("javascript".to_string()))
         );
         assert_eq!(
-            resolve_absolute("src/lib.rs", &root),
+            resolve_absolute("src/lib.rs", &root, canonical_nearest),
             Err(LinkError::Invalid),
             "a server's target is absolute"
         );
         assert_eq!(
-            resolve_absolute("file:///w/\u{7}x", &root),
+            resolve_absolute("file:///w/\u{7}x", &root, canonical_nearest),
             Err(LinkError::ControlCharacter)
         );
         Ok(())

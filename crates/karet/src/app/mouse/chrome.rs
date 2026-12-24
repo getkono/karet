@@ -335,7 +335,7 @@ impl App {
             return false;
         };
 
-        match crate::links::resolve(target, &source, &self.root) {
+        match crate::links::resolve_with(target, &source, &self.root, self.link_canonical()) {
             Ok(crate::links::LinkTarget::ExternalUrl(url)) => {
                 if let Err(error) = crate::links::open_external(&url) {
                     self.notify(
@@ -346,7 +346,7 @@ impl App {
                 }
             },
             Ok(crate::links::LinkTarget::WorkspaceFile { path, .. }) => {
-                self.open_markdown_file_link(&path);
+                self.open_linked_file(&path, None);
             },
             Ok(crate::links::LinkTarget::OutsideWorkspaceFile(path)) => {
                 self.confirm_outside_workspace_link(path);
@@ -376,16 +376,17 @@ impl App {
         );
     }
 
-    pub(in crate::app) fn open_markdown_file_link(&mut self, path: &Path) {
-        if path.is_file() {
-            self.open_path(path);
-        } else {
-            self.notify(
-                Report::Refusal,
-                NotificationKind::Io,
-                format!("linked file does not exist: {}", path.display()),
-            );
-        }
+    /// Open a link's file, at `position` when the link names one.
+    pub(in crate::app) fn open_linked_file(
+        &mut self,
+        path: &Path,
+        position: Option<karet_core::LineCol>,
+    ) {
+        let missing = format!("linked file does not exist: {}", path.display());
+        self.open_existing(path, missing, |app| match position {
+            Some(position) => app.jump_to_location(path, position),
+            None => app.open_path(path),
+        });
     }
 
     /// Run `f` with `pane` standing in as the focused pane, then hand focus back.
