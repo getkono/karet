@@ -200,7 +200,10 @@ fn a_task_is_refused() -> std::io::Result<()> {
     app.run_task("build");
 
     assert!(last_message(&app).is_some_and(|message| message.contains("remote session")));
-    assert!(app.all_tabs().all(|tab| matches!(tab.kind, TabKind::Welcome)));
+    assert!(
+        app.all_tabs()
+            .all(|tab| matches!(tab.kind, TabKind::Welcome))
+    );
     assert!(!ran.exists());
     Ok(())
 }
