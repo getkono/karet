@@ -510,3 +510,125 @@ fn a_split_made_before_a_non_utf8_open_shows_the_fallback_once() {
     assert_eq!(cards(&app, &title), 1, "one card for one file");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Give the active tab, reserved and waiting, the document `doc` holding `text`.
+fn fill_active(app: &mut App, doc: DocumentId, text: TextBuffer) {
+    let active = app.active;
+    assert!(app.tabs[active].fill_caret.is_some(), "waiting for text");
+    if let TabKind::Code { doc: bound, .. } = &mut app.tabs[active].kind {
+        *bound = Some(doc);
+    }
+    app.on_snapshot(doc, &buffer_snapshot(text));
+    assert!(app.tabs[active].fill_caret.is_none(), "filled");
+}
+
+/// The active tab's file and caret line.
+fn place(app: &App) -> (Option<&Path>, u32) {
+    let tab = &app.tabs[app.active];
+    (tab.path(), tab.editor.cursor().line)
+}
+
+/// The focused pane's history depth, `(back, forward)`.
+fn nav_depth(app: &App) -> Option<(usize, usize)> {
+    let history = app.nav_history.get(&app.focus_pane());
+    history.map(crate::app::navigation::NavHistory::depth)
+}
+
+/// An app that jumped to line 40 of `a.rs`, then of `b.rs`, neither open before.
+/// As in the event loop, each jump is observed, then its text arrives, then that
+/// is observed too.
+fn jumped_twice(name: &str) -> (App, PathBuf, [PathBuf; 2], String) {
+    let text = "line\n".repeat(60);
+    let dir = test_dir(name);
+    let mut app = App::new(dir.clone(), Vec::new(), Vec::new(), false);
+    app.backend = Some(Arc::new(RecordingBackend::new()));
+    let paths = ["a.rs", "b.rs"].map(|file| {
+        write_file(&dir, file, text.as_bytes());
+        dir.join(file)
+    });
+    for (path, doc) in paths.iter().zip([1, 2]) {
+        app.jump_to_location(path, LineCol::new(40, 0));
+        app.observe_navigation();
+        fill_active(&mut app, DocumentId(doc), TextBuffer::from_text(&text));
+        app.observe_navigation();
+    }
+    (app, dir, paths, text)
+}
+
+#[test]
+fn a_far_jump_into_an_unopened_file_is_one_step_of_history() {
+    let (mut app, dir, [a, b], _text) = jumped_twice("fill-nav");
+    assert_eq!(nav_depth(&app), Some((1, 0)), "only a.rs was left");
+
+    app.dispatch(Command::JumpBack);
+    app.observe_navigation();
+    assert_eq!(place(&app), (Some(a.as_path()), 40));
+    app.dispatch(Command::JumpForward);
+    app.observe_navigation();
+    assert_eq!(place(&app), (Some(b.as_path()), 40));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn go_back_into_a_closed_file_keeps_go_forward() {
+    let (mut app, dir, [a, b], text) = jumped_twice("fill-nav-closed");
+    let closed = app.tabs.iter().position(|tab| tab.path() == Some(&a));
+    app.close_tab_at(closed.unwrap_or_default());
+    app.observe_navigation();
+    assert_eq!(place(&app), (Some(b.as_path()), 40), "a.rs was closed");
+
+    app.dispatch(Command::JumpBack);
+    app.observe_navigation();
+    fill_active(&mut app, DocumentId(3), TextBuffer::from_text(&text));
+    app.observe_navigation();
+    assert_eq!(place(&app), (Some(a.as_path()), 40));
+    assert_eq!(nav_depth(&app), Some((0, 1)), "the reload spent nothing");
+
+    app.dispatch(Command::JumpForward);
+    app.observe_navigation();
+    assert_eq!(place(&app), (Some(b.as_path()), 40));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The file got shorter since, so the caret lands far above the line asked for.
+/// That is still the text arriving, not a move.
+#[test]
+fn a_fill_that_clamps_the_caret_is_not_a_step() {
+    let (mut app, dir, [a, _b], _text) = jumped_twice("fill-nav-clamped");
+    let closed = app.tabs.iter().position(|tab| tab.path() == Some(&a));
+    app.close_tab_at(closed.unwrap_or_default());
+    app.dispatch(Command::JumpBack);
+    app.observe_navigation();
+    fill_active(&mut app, DocumentId(3), TextBuffer::from_text("one\ntwo\n"));
+    app.observe_navigation();
+    assert!(place(&app).1 < 3, "clamped to the loaded text");
+    assert_eq!(nav_depth(&app), Some((0, 1)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_waiting_tab_is_left_from_its_held_view() {
+    let (mut app, _backend, dir) = reserved("fill-nav-view", "text\n");
+    let path = dir.join("notes.md");
+    write_file(&dir, "other.md", b"other\n");
+    app.tabs[app.active].fill_view = Some(crate::tab::FillView {
+        cursors: CursorState {
+            selections: vec![
+                Selection::caret(LineCol::new(3, 0)),
+                Selection::caret(LineCol::new(30, 2)),
+            ],
+            primary: 1,
+        },
+        scroll_line: 20,
+        scroll_col: 0,
+    });
+    app.observe_navigation();
+    app.jump_to_location(&dir.join("other.md"), LineCol::new(0, 0));
+    app.close_tab_at(0);
+
+    app.dispatch(Command::JumpBack);
+    let tab = &app.tabs[app.active];
+    assert_eq!(tab.path(), Some(path.as_path()));
+    assert_eq!(tab.fill_caret, Some(LineCol::new(30, 2)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
