@@ -147,26 +147,43 @@ fn each_subroot(node: &usvg::Node, visit: &mut dyn FnMut(&usvg::Group)) {
 /// What a part of the document is drawn on: the picture, a layer or a pattern tile.
 ///
 /// [`Canvas::draw`] walks the tree as resvg does, with the same transforms, but instead
-/// of drawing adds up the pixels held at once. Where the exact size of a layer depends
-/// on what it holds, it counts a whole canvas.
+/// of drawing adds up the pixels held at once.
 #[derive(Clone, Copy)]
 struct Canvas {
-    width: f32,
-    height: f32,
+    width: u32,
+    height: u32,
     /// What a filter's region is clipped to.
-    filter_bounds: Rect,
+    filter_bounds: IntRect,
+    /// Whether this is placed to the pixel where resvg places it, so that what misses it
+    /// here is not drawn there either.
+    exact: bool,
 }
 
 impl Canvas {
     /// A canvas whose filters may work on two more of it to every side, as resvg has it.
-    fn new(width: f32, height: f32) -> Result<Self, SvgError> {
-        let filter_bounds = Rect::from_xywh(-2.0 * width, -2.0 * height, 5.0 * width, 5.0 * height)
-            .ok_or(SvgError::TooFar)?;
+    fn new(width: u32, height: u32) -> Result<Self, SvgError> {
+        let before = |side: u32| i32::try_from(side).unwrap_or(i32::MAX).saturating_mul(-2);
+        let filter_bounds = IntRect::from_xywh(
+            before(width),
+            before(height),
+            width.saturating_mul(5),
+            height.saturating_mul(5),
+        )
+        .ok_or(SvgError::TooFar)?;
         Ok(Self {
             width,
             height,
             filter_bounds,
+            exact: true,
         })
+    }
+
+    /// The same canvas, for content that resvg does not place on it to the pixel.
+    fn inexact(self) -> Self {
+        Self {
+            exact: false,
+            ..self
+        }
     }
 
     fn pixels(&self) -> f64 {
@@ -197,10 +214,12 @@ impl Canvas {
         if !group.should_isolate() {
             return self.draw(group, transform);
         }
-        let layer = if group.filters().is_empty() {
-            Some((*self, transform))
-        } else {
+        let layer = if !group.filters().is_empty() {
             self.filter_layer(group, transform)?
+        } else if self.exact {
+            self.plain_layer(group, transform)?
+        } else {
+            Some((*self, transform))
         };
         // A group with no area, or none in reach, is not drawn.
         let Some((layer, transform)) = layer else {
@@ -214,16 +233,19 @@ impl Canvas {
             let (sx, sy) = transform.get_scale();
             for node in filter.nodes() {
                 if let Primitive::Image(root) = &node.primitive {
-                    let drawn = layer.draw(root, Transform::from_scale(sx, sy))?;
+                    // Drawn on a part of the layer that only the filter works out.
+                    let drawn = (layer.inexact()).draw(root, Transform::from_scale(sx, sy))?;
                     most = most.max(images + drawn);
                 }
             }
         }
-        // A clip path or a mask is drawn while the one it applies to is held.
+        // A clip path or a mask is drawn while the one it applies to is held. The groups
+        // in a clip path are drawn on canvases of its own size, not on layers.
         let mut held = 0.0;
         for clip in std::iter::successors(group.clip_path(), |clip| clip.clip_path()) {
             held += layer.pixels();
-            let drawn = layer.draw(clip.root(), transform.pre_concat(clip.transform()))?;
+            let transform = transform.pre_concat(clip.transform());
+            let drawn = layer.inexact().draw(clip.root(), transform)?;
             most = most.max(held + drawn);
         }
         held = 0.0;
@@ -238,13 +260,66 @@ impl Canvas {
         Ok(layer.pixels() + most)
     }
 
+    /// The layer a `group` without filters is drawn on, as large as what it holds and two
+    /// pixels more to every side, and the transform of its content there; `None` where
+    /// that misses the canvas.
+    ///
+    /// Any filter inside is placed from the layer's corner, so this repeats the
+    /// renderer's own arithmetic, down to what an `f32` rounds away.
+    fn plain_layer(
+        &self,
+        group: &usvg::Group,
+        transform: Transform,
+    ) -> Result<Option<(Self, Transform)>, SvgError> {
+        let place = || {
+            let holds = group.layer_bounding_box()?.transform(transform)?;
+            let whole = IntRect::from_xywh(
+                (holds.x().floor() as i32).checked_sub(2)?,
+                (holds.y().floor() as i32).checked_sub(2)?,
+                (holds.width().ceil() as u32).checked_add(4)?,
+                (holds.height().ceil() as u32).checked_add(4)?,
+            )?;
+            let placed = whole.intersect(&IntRect::from_xywh(0, 0, self.width, self.height)?)?;
+            Some((placed, (holds.x(), holds.y())))
+        };
+        place()
+            .map(|(placed, start)| self.layer_at(placed, start, transform))
+            .transpose()
+    }
+
+    /// The layer covering `placed` of this canvas, for content that starts at `(x, y)`.
+    fn layer_at(
+        &self,
+        placed: IntRect,
+        (x, y): (f32, f32),
+        transform: Transform,
+    ) -> Result<(Self, Transform), SvgError> {
+        let bounds = self.filter_bounds;
+        let filter_bounds = (bounds.x().checked_sub(placed.x()))
+            .zip(bounds.y().checked_sub(placed.y()))
+            .and_then(|(x, y)| IntRect::from_xywh(x, y, bounds.width(), bounds.height()))
+            .ok_or(SvgError::TooFar)?;
+        let layer = Self {
+            width: placed.width(),
+            height: placed.height(),
+            filter_bounds,
+            exact: self.exact,
+        };
+        let shift = Transform::from_translate(
+            -(x - (x - placed.x() as f32)),
+            -(y - (y - placed.y() as f32)),
+        );
+        Ok((layer, shift.pre_concat(transform)))
+    }
+
     /// The layer a filtered `group` is drawn on, as large as its filters' region, and
     /// the transform of its content there. Filters work along the axes, so whatever
     /// rotates or skews the group is left for when the layer is drawn.
     ///
     /// The renderer turns the region and its bounds into `i32`s before it clips one to the
     /// other, cutting off what does not fit. Either one past that range is refused, and
-    /// the rest is clipped as the renderer clips it.
+    /// the rest is clipped as the renderer clips it. On an inexact canvas, where the
+    /// renderer may find the two anywhere, they are taken to overlap as far as they can.
     fn filter_layer(
         &self,
         group: &usvg::Group,
@@ -265,7 +340,8 @@ impl Canvas {
         };
         let transform = upright.pre_concat(transform);
         let region = (group.layer_bounding_box()).and_then(|region| region.transform(transform));
-        let (Some(region), Some(bounds)) = (region, self.filter_bounds.transform(upright)) else {
+        let bounds = self.filter_bounds.to_rect().transform(upright);
+        let (Some(region), Some(bounds)) = (region, bounds) else {
             return Ok(None);
         };
         if !(fits_i32(region.to_rect()) && fits_i32(bounds)) {
@@ -279,18 +355,27 @@ impl Canvas {
             region.width().ceil() as u32,
             region.height().ceil() as u32,
         );
-        let clipped = (whole.zip(bounds.round_out()))
-            .and_then(|(region, bounds)| Some((region.intersect(&bounds)?.to_rect(), bounds)));
-        let Some((region, bounds)) = clipped else {
+        let (Some(whole), Some(bounds)) = (whole, bounds.round_out()) else {
             return Ok(None);
         };
-        let shift = Transform::from_translate(-region.x(), -region.y());
-        let layer = bounds.to_rect().transform(shift).map(|filter_bounds| Self {
-            width: region.width() + 1.0,
-            height: region.height() + 1.0,
-            filter_bounds,
-        });
-        Ok(layer.map(|layer| (layer, shift.pre_concat(transform))))
+        let placed = if self.exact {
+            whole.intersect(&bounds)
+        } else {
+            let placed = IntRect::from_xywh(
+                whole.x().clamp(bounds.left(), bounds.right() - 1),
+                whole.y().clamp(bounds.top(), bounds.bottom() - 1),
+                whole.width().min(bounds.width()),
+                whole.height().min(bounds.height()),
+            );
+            Some(placed.ok_or(SvgError::TooFar)?)
+        };
+        let within = Self {
+            filter_bounds: bounds,
+            ..*self
+        };
+        placed
+            .map(|placed| within.layer_at(placed, (region.x(), region.y()), transform))
+            .transpose()
     }
 
     fn draw_path(&self, path: &usvg::Path, transform: Transform) -> Result<f64, SvgError> {
@@ -335,18 +420,20 @@ impl Canvas {
     fn draw_tile(&self, pattern: &usvg::Pattern, transform: Transform) -> Result<f64, SvgError> {
         let (sx, sy) = transform.pre_concat(pattern.transform()).get_scale();
         let rect = pattern.rect();
-        let tile = Self {
-            width: (rect.width() * sx).round(),
-            height: (rect.height() * sy).round(),
-            ..*self
-        };
-        if tile.width == 0.0 || tile.height == 0.0 {
+        let (width, height) = ((rect.width() * sx).round(), (rect.height() * sy).round());
+        if width == 0.0 || height == 0.0 {
             return Ok(0.0);
         }
-        if tile.pixels().is_nan() || tile.pixels() > f64::from(MAX_PIXELS) {
+        let pixels = f64::from(width) * f64::from(height);
+        if pixels.is_nan() || pixels > f64::from(MAX_PIXELS) {
             return Err(SvgError::TooMuchMemory);
         }
-        let scale = Transform::from_scale(tile.width / rect.width(), tile.height / rect.height());
+        let tile = Self {
+            width: width as u32,
+            height: height as u32,
+            ..*self
+        };
+        let scale = Transform::from_scale(width / rect.width(), height / rect.height());
         Ok(tile.pixels() + tile.draw(pattern.root(), scale)?)
     }
 
@@ -355,7 +442,10 @@ impl Canvas {
             return Ok(0.0);
         }
         if let usvg::ImageKind::SVG(tree) = image.kind() {
-            let nested = Self::new(self.width, self.height)?;
+            let nested = Self {
+                exact: self.exact,
+                ..Self::new(self.width, self.height)?
+            };
             return Ok(nested.pixels() + nested.draw(tree.root(), transform)?);
         }
         let (width, height) = (image.size().width(), image.size().height());
@@ -431,7 +521,7 @@ impl Svg {
             (across - own_width * scale) / 2.0,
             (down - own_height * scale) / 2.0,
         );
-        Canvas::new(across, down)?.draw(self.tree.root(), transform)?;
+        Canvas::new(width, height)?.draw(self.tree.root(), transform)?;
         let mut pixmap = Pixmap::new(width, height).ok_or_else(size_error)?;
         let [r, g, b, a] = background;
         pixmap.fill(Color::from_rgba8(r, g, b, a));
@@ -666,6 +756,7 @@ mod tests {
             r#"<clipPath id="c"><circle r="1e7"/></clipPath><rect width="9" height="9" clip-path="url(#c)"/>"#,
             r#"<mask id="m"><circle r="1e7" fill="red"/></mask><rect width="9" height="9" mask="url(#m)"/>"#,
             r#"<mask id="m" maskUnits="userSpaceOnUse" x="-1e8" y="-1e8" width="2e8" height="2e8"><rect width="9" height="9" fill="red"/></mask><rect width="9" height="9" mask="url(#m)"/>"#,
+            r#"<clipPath id="d"><rect width="9" height="9"/></clipPath><clipPath id="c"><rect width="9" height="9"/><circle cx="2e7" r="1e6" clip-path="url(#d)"/></clipPath><rect width="9" height="9" clip-path="url(#c)"/>"#,
             r#"<pattern id="p" width="1" height="1"><circle r="1e7"/></pattern><rect width="9" height="9" fill="url(#p)"/>"#,
         ];
         for body in far {
@@ -707,6 +798,54 @@ mod tests {
         ));
         // One that starts past the last of those pixels is not drawn at all.
         assert!(refusal(&filtered("4243.2"), 1000).is_none());
+    }
+
+    /// Either one alone past the range is enough: the region, with its bounds upright and
+    /// small, or the bounds, with a skew so flat that undoing it stretches them past it.
+    #[test]
+    fn a_filter_region_or_its_bounds_past_the_renderers_integers_is_refused() {
+        let filtered = |x: &str, transform: &str| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><filter id="f" filterUnits="userSpaceOnUse" x="{x}" y="0" width="1000" height="10"><feOffset dx="1"/></filter><g transform="{transform}" filter="url(#f)"><rect width="10" height="10"/></g></svg>"##
+            )
+        };
+        let refused = |x, transform| refusal(&filtered(x, transform), 1000);
+        assert!(refused("0", "matrix(1 0 0 1 0 0)").is_none());
+        assert!(matches!(
+            refused("3e9", "matrix(1 0 0 1 0 0)"),
+            Some(SvgError::TooFar)
+        ));
+        assert!(refused("0", "matrix(1 0 1 1e-3 0 0)").is_none());
+        assert!(matches!(
+            refused("0", "matrix(1 0 1 1e-6 0 0)"),
+            Some(SvgError::TooFar)
+        ));
+    }
+
+    /// A 1000×1000 document whose filter's region, turned by 45°, starts at `x`, its
+    /// bounds ending at about 4243, with `body` drawn after the definitions. The filtered
+    /// group `#g` holds a pattern whose tile would take 4 TB.
+    fn near_miss(x: &str, body: &str) -> String {
+        let group = r##"<g id="g" transform="rotate(45)" filter="url(#f)"><rect x="4000" width="1000" height="100" fill="url(#p)"/></g>"##;
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><filter id="f" filterUnits="userSpaceOnUse" x="{x}" y="0" width="100" height="100"><feOffset dx="1"/></filter><pattern id="p" patternUnits="userSpaceOnUse" width="1000000" height="1000000"><rect width="5" height="5"/></pattern>{}</svg>"##,
+            body.replace("{group}", group)
+        )
+    }
+
+    /// The renderer rounds the region and its bounds from the corner of the layer they
+    /// are on, so one that misses them on the picture was still drawn in here, asking for
+    /// 4 TB.
+    #[test]
+    fn a_filter_region_is_clipped_from_the_corner_of_its_layer() {
+        let layer = r#"<g opacity="0.5"><rect x="5" y="5" width="50" height="50"/>{group}</g>"#;
+        assert!(refusal(&near_miss("4243.2", "{group}"), 1000).is_none());
+        assert!(matches!(
+            refusal(&near_miss("4243.2", layer), 1000),
+            Some(SvgError::TooMuchMemory)
+        ));
+        // Two pixels on it misses them there too, and nothing in it is drawn.
+        assert!(refusal(&near_miss("4245.2", layer), 1000).is_none());
     }
 
     #[test]
@@ -784,5 +923,16 @@ mod tests {
     #[test]
     fn text_parses_whatever_fonts_are_installed() {
         assert!(drawn(&document(r#"<text y="8">hi</text>"#), (10, 10), (0, 0)).is_some());
+    }
+
+    /// An `feImage` is drawn a fraction of a pixel from where the check has it, enough
+    /// for a group just off its edge there to be drawn: this one asked for 4 TB.
+    #[test]
+    fn a_group_just_off_a_filters_image_is_checked() {
+        let source = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><pattern id="p" patternUnits="userSpaceOnUse" width="1000000" height="1000000"><rect width="5" height="5"/></pattern><defs><g id="g"><g opacity="0.5"><rect x="-20.2" y="10" width="18.2" height="9" fill="url(#p)"/></g><rect x="5" y="5" width="60" height="60"/></g></defs><filter id="f" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><feImage href="#g" x="0.3" y="0" width="90" height="90"/></filter><rect width="50" height="50" filter="url(#f)"/></svg>"##;
+        assert!(matches!(
+            refusal(source, 100),
+            Some(SvgError::TooMuchMemory)
+        ));
     }
 }
