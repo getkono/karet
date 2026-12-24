@@ -397,6 +397,7 @@ impl App {
             Command::Undo => self.send_history(true),
             Command::Redo => self.send_history(false),
             Command::Save => self.save_active(),
+            Command::SaveWithoutFormatting => self.save_active_without_formatting(),
             Command::Cut => self.cut(),
             Command::Paste => self.paste_from_clipboard(),
             Command::SelectExtendUp => self.sidebar_select_extend(-1),

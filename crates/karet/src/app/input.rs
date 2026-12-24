@@ -332,16 +332,14 @@ impl App {
             },
             Resolved::None => {
                 let mid_sequence = self.pending.len() > 1;
-                self.pending.clear();
+                let typed = std::mem::take(&mut self.pending);
                 let plain = !key
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
                 // A full-pane preview hides its source: an unbound key must never
-                // become text in it, and only the editor's Save still reaches it.
+                // become text in it, and only the editor's saves still reach it.
                 if self.full_pane_preview_focused() {
-                    if !mid_sequence {
-                        self.full_pane_preview_editor_key(key);
-                    }
+                    self.full_pane_preview_editor_keys(&typed);
                     return;
                 }
                 // The Seam view's query box takes raw characters, which its own layer
@@ -392,13 +390,15 @@ impl App {
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
     }
 
-    /// Give a full-pane Markdown preview the one editor chord that does not edit the
-    /// hidden source: Save, so a dirty document can still be written from here.
-    fn full_pane_preview_editor_key(&mut self, key: KeyEvent) {
+    /// Give a full-pane Markdown preview the editor chords that do not edit the
+    /// hidden source: Save and Save without Formatting, so a dirty document can
+    /// still be written from here.
+    fn full_pane_preview_editor_keys(&mut self, typed: &[KeyChord]) {
         let ctx = Context::focus(FocusTarget::Editor);
-        if let Resolved::Command(Command::Save) = keymap::resolve(ctx, &[KeyChord::from_event(key)])
+        if let Resolved::Command(command @ (Command::Save | Command::SaveWithoutFormatting)) =
+            keymap::resolve(ctx, typed)
         {
-            self.dispatch(Command::Save);
+            self.dispatch(command);
         }
     }
 

@@ -64,9 +64,9 @@ Keys use the VS Code / Zed camelCase style. Defaults shown.
 | `keymap` | `"default"`\|`"vim"`\|`"helix"` | `"default"` | The editing model of a code tab. `"default"` types at the caret, as in VS Code; `"vim"` and `"helix"` add modal editing (Normal, Insert and Visual/Select modes), described under [Modal editing](#modal-editing-editorkeymap). Takes effect on save, in the mode the editor was last in. Global only; not a per-language override. |
 | `autoClosingBrackets` | `"always"`\|`"languageDefined"`\|`"never"` | `"languageDefined"` | When typing `(`, `[` or `{` also inserts its closer. `"languageDefined"` closes only before whitespace, the end of the line, or closing punctuation (`;:.,=}])>`); `"always"` closes wherever the caret is. Typing a closer the editor inserted steps over it, Backspace between an empty pair deletes both halves, and an opener typed over a selection wraps it. Enter between a bracket pair and a closer typed on a blank line (which snaps to its opener's indentation) work whatever this says. |
 | `autoClosingQuotes` | `"always"`\|`"languageDefined"`\|`"never"` | `"languageDefined"` | The same for quotes. The language decides which quotes pair: `"` everywhere, `'` only where it is always a quote (not in Rust, whose lifetimes start with one, nor in Markdown or plain text), and `` ` `` in JavaScript, TypeScript, Go, shell and Markdown. `"languageDefined"` also leaves a quote alone inside a string or comment, and straight after a letter, digit or `_` (`don't`). |
-| `trimTrailingWhitespace` | bool | `true` | Strip trailing whitespace on save. |
-| `insertFinalNewline` | bool | `true` | Ensure a trailing newline on save. |
-| `formatOnSave` | bool | `true` | Format before writing the file, using the language server's `textDocument/formatting` when the server offers it and the built-in formatter otherwise. Honours the per-language override. The write waits for the formatter for up to `formatOnSaveTimeout` (a little longer if the sweep that enforces it has just run); the tab shows a spinner once a save runs past a second. A formatter that fails, declines, or overruns that costs the formatting, never the save. The `afterDelay` autosave is excluded, so a reformat never lands mid-edit; every other save formats. A server that asks for will-save edits (`textDocument/willSaveWaitUntil`) has them applied first, on those same saves, whether or not this is on, within the same timeout. |
+| `trimTrailingWhitespace` | bool | `true` | Strip trailing whitespace on save, except by *Save without Formatting*. |
+| `insertFinalNewline` | bool | `true` | Ensure a trailing newline on save, except by *Save without Formatting*. |
+| `formatOnSave` | bool | `true` | Format before writing the file, using the language server's `textDocument/formatting` when the server offers it and the built-in formatter otherwise. Honours the per-language override. The write waits for the formatter for up to `formatOnSaveTimeout` (a little longer if the sweep that enforces it has just run); the tab shows a spinner once a save runs past a second. A formatter that fails, declines, or overruns that costs the formatting, never the save. The `afterDelay` autosave is excluded, so a reformat never lands mid-edit, and so is *Save without Formatting* (`Ctrl+K Ctrl+S`); every other save formats. A server that asks for will-save edits (`textDocument/willSaveWaitUntil`) has them applied first, on those same saves, whether or not this is on, within the same timeout. |
 | `formatOnType` | bool | `false` | Apply the language server's on-type formatting (`textDocument/onTypeFormatting`) after typing one of its trigger characters, such as `}` or Enter. Honours the per-language override; *Toggle Format on Type* flips it for the session. The edits are dropped, never misplaced, when typing has moved on before the server answers. |
 | `formatOnSaveTimeout` | number | `10000` | Milliseconds a save waits on the language server's formatter before writing the file unformatted. Accepts `1`–`30000`: the ceiling is the language-server request timeout, past which no answer can arrive. A value outside that range is reported as an invalid `editor` section, like any other malformed editor setting. Global only; not a per-language override. |
 | `semanticComments` | object | enabled | Codetag highlighting (`enabled`, `tags`). |
@@ -150,6 +150,11 @@ tracked `.karet/setting.jsonc` therefore carries:
 
 Because the project layer has the highest precedence within a selector, this value
 also beats a user-level `[rust]` `formatOnSave`.
+
+To skip formatting for one save, use *Save without Formatting* (`Ctrl+K Ctrl+S`): it writes
+the buffer exactly as it stands, with no formatter, no will-save edits from a language
+server, and no `trimTrailingWhitespace` or `insertFinalNewline` cleanup. The `eol` and
+`encoding` the file is written with still apply.
 
 #### Modal editing (`editor.keymap`)
 

@@ -519,6 +519,16 @@ impl App {
     /// Save the active document, or report that there is no file to save. Tracks the
     /// in-flight save so a slow write shows a spinner in the tab.
     pub(super) fn save_active(&mut self) {
+        self.save_active_as(SaveCause::Manual);
+    }
+
+    /// Save the active document exactly as it stands: like [`App::save_active`],
+    /// but the session runs no save-time rewrite over the text first.
+    pub(super) fn save_active_without_formatting(&mut self) {
+        self.save_active_as(SaveCause::ManualWithoutFormatting);
+    }
+
+    fn save_active_as(&mut self, cause: SaveCause) {
         let Some(doc) = self.active_code_doc() else {
             self.notify(
                 Report::Refusal,
@@ -535,7 +545,7 @@ impl App {
             );
             return;
         }
-        self.send_save(doc, SaveCause::Manual);
+        self.send_save(doc, cause);
     }
 
     /// Record a new dirty version for the configured automatic-save trigger. A

@@ -300,6 +300,7 @@ command_ids! {
     Undo => "undo",
     Redo => "redo",
     Save => "save",
+    SaveWithoutFormatting => "saveWithoutFormatting",
     Cut => "cut",
     Paste => "paste",
     SelectExtendUp => "selectExtendUp",

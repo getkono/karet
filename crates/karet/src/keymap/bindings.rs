@@ -328,6 +328,8 @@ pub(super) static BINDINGS: &[Binding] = &[
     b(Editor, true,  false, false, Backspace, Command::DeleteWordBackward),
     b(Editor, true,  false, false, Delete,    Command::DeleteWordForward),
     b(Editor, true,  false, false, Char('s'), Command::Save),
+    // VS Code's chord is `Ctrl+K S`, which opens the Seam view here.
+    seq(Editor, chord(true, false, false, Char('k')), &[chord(true, false, false, Char('s'))], Command::SaveWithoutFormatting),
     b(Editor, true,  false, false, Char('z'), Command::Undo),
     b(Editor, true,  false, false, Char('y'), Command::Redo),
     b(Editor, true,  true,  false, Char('z'), Command::Redo),
