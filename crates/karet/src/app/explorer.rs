@@ -218,7 +218,8 @@ impl App {
             return;
         }
         let count = paths.len();
-        self.explorer_clipboard = Some(ExplorerFileClipboard { op, paths });
+        let dirs = self.explorer_dirs();
+        self.explorer_clipboard = Some(ExplorerFileClipboard { op, paths, dirs });
         let verb = match op {
             ExplorerFileOp::Copy => "copied",
             ExplorerFileOp::Cut => "cut",
@@ -277,7 +278,8 @@ impl App {
                 continue;
             }
 
-            let target = unique_child_path(&dest_dir, source, &taken);
+            let is_dir = clipboard.dirs.contains(source);
+            let target = unique_child_path(&dest_dir, source, is_dir, &taken);
             // Reserve the name so two sources with the same file name do not both
             // choose it in one paste.
             taken.insert(target.clone());
@@ -296,6 +298,7 @@ impl App {
                 mutation,
                 FollowUp::Pasted {
                     moved,
+                    is_dir,
                     taken: taken.clone(),
                     attempts: 0,
                 },
@@ -337,6 +340,17 @@ impl App {
         self.explorer.selected_paths()
     }
 
+    /// The directories among the explorer's rows. The rows say which they are; the
+    /// files may be on another machine, so this one's disk cannot.
+    fn explorer_dirs(&self) -> BTreeSet<PathBuf> {
+        self.explorer
+            .rows()
+            .iter()
+            .filter(|row| row.is_dir)
+            .map(|row| row.path.clone())
+            .collect()
+    }
+
     /// The paths currently dimmed as cut in the explorer.
     pub(crate) fn explorer_cut_paths(&self) -> &[PathBuf] {
         self.explorer_clipboard
@@ -356,6 +370,7 @@ impl App {
             );
             return;
         }
+        let dirs = self.explorer_dirs();
         let mut taken = self.names_known_taken();
         // Reset before submitting, matching paste: the running count belongs to
         // this batch, not the one before it.
@@ -364,7 +379,8 @@ impl App {
             let Some(parent) = source.parent() else {
                 continue;
             };
-            let target = unique_child_path(parent, &source, &taken);
+            let is_dir = dirs.contains(&source);
+            let target = unique_child_path(parent, &source, is_dir, &taken);
             taken.insert(target.clone());
             self.mutate_path(
                 PathMutation::Copy {
@@ -373,6 +389,7 @@ impl App {
                 },
                 FollowUp::Pasted {
                     moved: None,
+                    is_dir,
                     taken: taken.clone(),
                     attempts: 0,
                 },
@@ -593,7 +610,14 @@ fn repository_summary_label(summary: RepositorySummary, icons: IconStyle) -> Str
 /// filesystem would say — the files may be on another machine. A name the tree has
 /// not heard of can still collide, and the backend refuses to clobber rather than
 /// overwrite, so the worst case is a reported failure instead of lost data.
-pub(super) fn unique_child_path(dir: &Path, source: &Path, taken: &BTreeSet<PathBuf>) -> PathBuf {
+/// `is_dir` comes from the explorer's listing for the same reason: a directory's
+/// name has no extension to keep last.
+pub(super) fn unique_child_path(
+    dir: &Path,
+    source: &Path,
+    is_dir: bool,
+    taken: &BTreeSet<PathBuf>,
+) -> PathBuf {
     let name = source
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -605,7 +629,7 @@ pub(super) fn unique_child_path(dir: &Path, source: &Path, taken: &BTreeSet<Path
     }
 
     for n in 1usize.. {
-        let candidate = dir.join(copy_name(source, &name, n));
+        let candidate = dir.join(copy_name(source, is_dir, &name, n));
         if !taken.contains(&candidate) {
             return candidate;
         }
@@ -615,13 +639,13 @@ pub(super) fn unique_child_path(dir: &Path, source: &Path, taken: &BTreeSet<Path
 }
 
 /// Build `name copy.ext`, `name copy 2.ext`, or `dir copy` style conflict names.
-fn copy_name(source: &Path, fallback: &str, n: usize) -> String {
+fn copy_name(source: &Path, is_dir: bool, fallback: &str, n: usize) -> String {
     let suffix = if n == 1 {
         " copy".to_string()
     } else {
         format!(" copy {n}")
     };
-    if source.is_dir() {
+    if is_dir {
         return format!("{fallback}{suffix}");
     }
     let stem = source

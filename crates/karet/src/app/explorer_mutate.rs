@@ -57,6 +57,8 @@ pub(super) enum FollowUp {
     Pasted {
         /// Set when the paste was a move, so open tabs follow it.
         moved: Option<(PathBuf, PathBuf)>,
+        /// Whether the source is a directory, which decides how it is suffixed.
+        is_dir: bool,
         /// The names known taken when the destination was chosen. A refusal
         /// adds the refused one and picks the next free name from these.
         taken: BTreeSet<PathBuf>,
@@ -89,6 +91,7 @@ pub(super) struct PendingMutation {
 fn retry_paste(pending: PendingMutation, message: &str) -> Result<PendingMutation, FollowUp> {
     let FollowUp::Pasted {
         moved,
+        is_dir,
         mut taken,
         attempts,
     } = pending.follow_up
@@ -98,6 +101,7 @@ fn retry_paste(pending: PendingMutation, message: &str) -> Result<PendingMutatio
     let give_up = |moved, taken| {
         Err(FollowUp::Pasted {
             moved,
+            is_dir,
             taken,
             attempts,
         })
@@ -113,7 +117,7 @@ fn retry_paste(pending: PendingMutation, message: &str) -> Result<PendingMutatio
         return give_up(moved, taken);
     }
     taken.insert(to.clone());
-    let next = super::explorer::unique_child_path(dir, from, &taken);
+    let next = super::explorer::unique_child_path(dir, from, is_dir, &taken);
     taken.insert(next.clone());
     let mutation = match &pending.mutation {
         PathMutation::Rename { .. } => PathMutation::Rename {
@@ -130,6 +134,7 @@ fn retry_paste(pending: PendingMutation, message: &str) -> Result<PendingMutatio
         mutation,
         follow_up: FollowUp::Pasted {
             moved,
+            is_dir,
             taken,
             attempts: attempts + 1,
         },

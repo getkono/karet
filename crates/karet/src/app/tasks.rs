@@ -35,6 +35,9 @@ const RUN_TASK_TITLE: &str = "Run Task";
 impl App {
     /// Tasks: Run Task: offer the configured tasks, or say how to add one.
     pub(super) fn open_task_picker(&mut self) {
+        if self.refuse_remote_task() {
+            return;
+        }
         if self.settings.tasks.is_empty() {
             self.notify(
                 Report::Refusal,
@@ -59,6 +62,20 @@ impl App {
             PickerKind::Tasks,
             Picker::new(RUN_TASK_TITLE, items),
         ));
+    }
+
+    /// Refuse a task in a remote session, where its command, which describes the
+    /// workspace's machine, would run on this one. Returns whether it refused.
+    fn refuse_remote_task(&mut self) -> bool {
+        if self.workspace_remote {
+            self.notify(
+                Report::Refusal,
+                NotificationKind::System,
+                "tasks: not available in a remote session: they would run on this machine, not \
+                 the workspace's",
+            );
+        }
+        self.workspace_remote
     }
 
     /// A lean build has no integrated terminal for a task to run in.
@@ -126,6 +143,9 @@ mod running {
     impl App {
         /// Run the configured task `label` in a new terminal tab.
         pub(in crate::app) fn run_task(&mut self, label: &str) {
+            if self.refuse_remote_task() {
+                return;
+            }
             let Some(task) = self.settings.tasks.get(label).cloned() else {
                 self.notify(
                     Report::Refusal,

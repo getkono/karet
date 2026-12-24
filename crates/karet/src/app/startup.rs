@@ -249,6 +249,7 @@ impl App {
             pending_prepared_diffs: HashMap::new(),
             pending_conversions: HashMap::new(),
             pending_classify: HashMap::new(),
+            pending_existing: HashMap::new(),
             pending_bytes: HashMap::new(),
             file_list_req: None,
             pending_listings: HashMap::new(),

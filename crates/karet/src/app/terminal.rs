@@ -196,6 +196,15 @@ impl App {
 
     /// Start a shell in the workspace root in a new tab of the focused pane.
     pub(super) fn new_terminal(&mut self) {
+        if self.workspace_remote {
+            self.notify(
+                Report::Refusal,
+                NotificationKind::System,
+                "terminal: not available in a remote session: it would run on this machine, not \
+                 the workspace's",
+            );
+            return;
+        }
         let (columns, rows) = self.terminal_grid_size();
         match self.terminals.spawn(&self.root, columns, rows) {
             Ok(pane) => self.push_tab(Tab::terminal(pane)),

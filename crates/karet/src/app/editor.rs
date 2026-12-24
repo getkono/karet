@@ -246,17 +246,12 @@ impl App {
         } else {
             self.root.join(path)
         };
-        if !abs.is_file() {
-            let name = abs.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-            self.notify(
-                Report::Refusal,
-                NotificationKind::Io,
-                format!("open file: {name} is not in the working tree"),
-            );
-            return;
-        }
-        // Land the caret on the diff's first changed line (1-based from the VCS).
-        self.focus_by_file_line(&abs, LineCol::new(line.saturating_sub(1), 0), true);
+        let name = abs.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let missing = format!("open file: {name} is not in the working tree");
+        self.open_existing(&abs, missing, |app| {
+            // Land the caret on the diff's first changed line (1-based from the VCS).
+            app.focus_by_file_line(&abs, LineCol::new(line.saturating_sub(1), 0), true);
+        });
     }
     /// Fold or unfold the code region at the cursor: prefer a fold headered on the
     /// cursor line, else the innermost fold containing it. Collapsing a region the

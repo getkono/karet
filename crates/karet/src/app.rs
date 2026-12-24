@@ -21,6 +21,7 @@ mod deps;
 mod diffs;
 mod drag;
 mod editor;
+mod existing;
 mod explorer;
 mod explorer_mutate;
 mod focus;
@@ -608,6 +609,9 @@ pub struct App {
     /// an answer that arrives after the tab closed is discarded rather than
     /// reopening it.
     pending_classify: HashMap<RequestId, PathBuf>,
+    /// Classifications in flight for a remote file that must already exist, with
+    /// the refusal to show if it does not.
+    pending_existing: HashMap<RequestId, String>,
     /// In-flight media reads, accumulating chunks until a file is complete.
     pending_bytes: HashMap<RequestId, open::PendingBytes>,
     /// The in-flight backend walk for the quick-open file index (a remote

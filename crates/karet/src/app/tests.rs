@@ -71,6 +71,7 @@ mod problems;
 mod pull_request_picker;
 mod quick_open;
 mod remote;
+mod remote_files;
 mod rename;
 mod review;
 mod save;

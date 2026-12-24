@@ -41,6 +41,16 @@ is no TLS stack, no `known_hosts`, no connection UX, because supplying a stream 
 a solved problem owned by something else. Authentication, encryption and host
 verification are `ssh`'s or the multiplexer's, and they are better at them.
 
+**Whoever can open the stream has full filesystem access on the workspace host**,
+with the permissions of the user running `karet --serve`. The protocol
+authenticates nobody, and the served root is where the editor starts, not a
+boundary: reading a file, listing a directory, and creating, renaming, copying or
+deleting a path all accept any absolute path. The backend also runs the
+workspace's language servers, formatters and debug adapters on a client's
+request. So expose the stream only to someone you would give a shell on that
+host: carry it over `ssh`, or over a socket only its owner can open, and never
+over an unauthenticated port.
+
 ## The shape
 
 ```
@@ -190,7 +200,9 @@ turn, always attaches as fresh (sequence 0).
 A frame is capped at 64 MiB of uncompressed body, the same quantity on both ends.
 An event too large for one frame is skipped rather than ending the connection;
 when it answered a request, an error notification takes its place on that request
-id. A command too large for one frame is answered the same way by the client,
+id. A document's text answers no request, so the user is told once that the
+document is too large to show, and the backend describes it from scratch when it
+next fits. A command too large for one frame is answered the same way by the client,
 and an edit refused so asks for its document again, since the client's own text
 already holds it.
 
@@ -249,10 +261,20 @@ kmux declares its revision, `--client-exec` is the way to run a split session.
   is ended with Ctrl+C. A handshake that fails is reported with the last lines
   the command wrote to stderr (captured throughout, so nothing it writes later
   is drawn over the editor).
+- **No integrated terminal and no tasks.** Both would start processes on the
+  client's machine, not the workspace's, so a remote session refuses them. Run
+  them in a terminal on the workspace host.
+- **Images in a Markdown preview are read from the client's disk**, so an image
+  that exists only in the workspace is not drawn there. Opened on its own, an
+  image comes from the backend.
+- **A file that must exist is found missing late.** A link, the file behind a
+  diff, or a reopened tab shows a reserved tab at once; when the backend answers
+  that there is no such file, the tab goes away and a notification says so.
 - **Path canonicalization is lexical on a client.** `fs::canonicalize` cannot
   resolve a path that is not on this machine, so tab de-duplication compares
   lexically. Two spellings of one file that differ only through a symlink would
-  open twice.
+  open twice, and a link that leaves the workspace only through a symlink opens
+  without the outside-the-workspace question.
 - **No resume, no reattach, no reconnection UI.** A dropped connection ends the
   backend's session with it: unsaved edits there are covered only by the
   backend's crash-recovery swaps. The client tells the user the backend is gone

@@ -48,6 +48,17 @@ fn size_waiting(tab: &crate::tab::Tab, path: &Path) -> bool {
     tab.size_unchecked && is_unregistered(tab, path)
 }
 
+/// Whether `tab` on `path` shows nothing until a classification answers: it waits
+/// on the size guard, or is reserved for bytes that have not arrived.
+pub(super) fn awaits_content(tab: &crate::tab::Tab, path: &Path) -> bool {
+    size_waiting(tab, path)
+        || match &tab.kind {
+            TabKind::Hex { path: p, bytes, .. } => p == path && bytes.is_empty(),
+            TabKind::Placeholder { path: p, .. } => p == path && tab.fill_since.is_some(),
+            _ => false,
+        }
+}
+
 /// Whether `tab` is on `path` and has not asked the backend for its content yet:
 /// a code tab with no document, or a DOCX or notebook preview still pending.
 fn is_unregistered(tab: &crate::tab::Tab, path: &Path) -> bool {
@@ -243,6 +254,14 @@ impl App {
         self.pending_classify.insert(id, path.to_path_buf());
     }
 
+    /// The classification of `path` in flight, if there is one.
+    pub(super) fn classification_in_flight(&self, path: &Path) -> Option<RequestId> {
+        self.pending_classify
+            .iter()
+            .find(|(_, pending)| *pending == path)
+            .map(|(id, _)| *id)
+    }
+
     /// Apply the backend's verdict on a path.
     pub(super) fn on_path_classified(
         &mut self,
@@ -257,8 +276,14 @@ impl App {
             return;
         }
         let class = match result {
-            Ok(class) => class,
+            Ok(class) => {
+                self.pending_existing.remove(&id);
+                class
+            },
             Err(error) => {
+                if self.refuse_missing(id, path, &error) {
+                    return;
+                }
                 // A tab waiting on the size guard opens anyway: the session
                 // decides what an unreadable path is (a file not yet created
                 // opens empty, anything else reports why), and nothing over the

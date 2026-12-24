@@ -691,11 +691,13 @@ impl App {
         self.reconcile_open_docs();
     }
 
-    /// Reopen the most recently closed file tab whose file still exists.
+    /// Reopen the most recently closed file tab whose file still exists. A remote
+    /// workspace answers whether it does, so there one file is tried at a time.
     pub(super) fn reopen_closed_tab(&mut self) {
         while let Some(path) = self.closed.pop() {
-            if path.is_file() {
-                self.open_path(&path);
+            if self.workspace_remote || path.is_file() {
+                let missing = format!("reopen: {} no longer exists", path.display());
+                self.open_existing(&path, missing, |app| app.open_path(&path));
                 return;
             }
         }

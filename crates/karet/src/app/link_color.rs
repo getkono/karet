@@ -349,7 +349,7 @@ impl App {
     /// once the user confirms it.
     pub(crate) fn open_server_link_target(&mut self, target: &str) {
         use crate::links::LinkTarget;
-        match crate::links::resolve_absolute(target, &self.root) {
+        match crate::links::resolve_absolute(target, &self.root, self.link_canonical()) {
             Ok((LinkTarget::ExternalUrl(url), _)) => {
                 if let Err(error) = crate::links::open_external(&url) {
                     self.notify(
@@ -359,10 +359,9 @@ impl App {
                     );
                 }
             },
-            Ok((LinkTarget::WorkspaceFile { path, .. }, Some(position))) if path.is_file() => {
-                self.jump_to_location(&path, position);
+            Ok((LinkTarget::WorkspaceFile { path, .. }, position)) => {
+                self.open_linked_file(&path, position);
             },
-            Ok((LinkTarget::WorkspaceFile { path, .. }, _)) => self.open_markdown_file_link(&path),
             Ok((LinkTarget::OutsideWorkspaceFile(path), _)) => {
                 self.confirm_outside_workspace_link(path);
             },
