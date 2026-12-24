@@ -9,7 +9,7 @@ pub(super) fn draw_panes(
     area: Rect,
     frame: &mut FrameHits,
 ) {
-    app.inlay_ui.hits.clear();
+    app.clear_inlay_hits();
     let hits = &mut frame.scroll;
     let focused = app.focus_pane();
     // A maximised pane takes the whole area alone, with no dividers to drag. One
@@ -207,6 +207,11 @@ pub(super) fn draw_panes(
         };
         if is_focused {
             app.inlay_ui.hits = rendered.inlay_hits;
+            underline_inlay_link(f, app);
+        } else {
+            app.inlay_ui
+                .background_hits
+                .extend(rendered.inlay_hits.into_iter().map(|hit| (pane, hit)));
         }
         frame.panes.push(crate::app::PaneFrame {
             pane,
@@ -273,6 +278,24 @@ pub(super) fn draw_panes(
             },
         }
     }
+}
+
+/// Underline the inlay-hint part a Ctrl-held pointer rests on, when a click on
+/// it would lead somewhere, as a Ctrl-hovered identifier is.
+///
+/// Laid over what the editor painted rather than drawn by it: the part's cells
+/// are this frame's hit region for it, so no editor API is needed, and the
+/// underline keeps each cell's own colour. Called once this frame's hits are
+/// recorded, so `inlay_link_hovered` only names a part this frame painted in
+/// the cells it was hovered in.
+fn underline_inlay_link(f: &mut Frame, app: &App) {
+    let Some(hit) = app.inlay_link_hovered() else {
+        return;
+    };
+    f.buffer_mut().set_style(
+        hit.rect,
+        Style::default().add_modifier(Modifier::UNDERLINED),
+    );
 }
 
 /// Render one pane into `area`: its tab strip, optional breadcrumb, an optional find
@@ -605,9 +628,9 @@ pub(super) fn draw_toasts(
     if app.notifications.is_empty() {
         return;
     }
-    let notes = app.notifications.active();
+    let cards = app.notifications.cards(std::time::Instant::now());
     let toasts = Toasts {
-        notifications: &notes,
+        cards: &cards,
         theme,
         corner: Corner::BottomRight,
     };

@@ -3,11 +3,12 @@ name        = "karet"
 description = "A VS Code–parity TUI code editor built from the karet-* toolkit."
 version.workspace      = true
 edition.workspace      = true
-rust-version.workspace = true
+# Above the workspace floor: the default `aicommit` feature pulls in
+# aicommit-core 0.2, which requires 1.94. The published libraries keep 1.92.
+rust-version = "1.94"
 authors.workspace      = true
 license.workspace      = true
 repository.workspace   = true
-homepage.workspace     = true
 readme = "README.md"
 keywords.workspace     = true
 categories.workspace   = true
@@ -57,6 +58,7 @@ terminal = ["dep:portable-pty", "dep:alacritty_terminal", "dep:filedescriptor", 
 karet-core.workspace = true
 karet-filetype.workspace = true       # icon-style choice (`--icons`) shared with the widgets
 karet-seam = { workspace = true, features = [
+    "serde",                          # --seam-report / --seam-call-tree --seam-format json
     "lang-rust",
     "lang-python",
     "lang-typescript",
@@ -122,4 +124,6 @@ gix.workspace = true
 # The application is intentionally NOT a stable-API library, so it does not inherit
 # the strict workspace library lints (`[lints] workspace = true` is omitted): it may
 # use unwrap/expect/anyhow freely. clippy's defaults still apply, enforced via
-# `-D warnings` in CI.
+# `-D warnings` in CI. The empty table states that opt-out to cargo (its
+# `missing_lints_inheritance` lint).
+[lints]

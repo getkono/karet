@@ -118,6 +118,7 @@ impl App {
             Command::DismissNotification => self.notifications.dismiss_latest(),
             Command::DismissAllNotifications => self.notifications.dismiss_all(),
             Command::MarkdownPreviewSide => self.open_markdown_preview_side(),
+            Command::MarkdownPreviewFullPane => self.toggle_markdown_preview_full_pane(),
             Command::FormatMarkdownTables => self.format_markdown_tables(),
             Command::LatexBuildPreview => self.build_latex_preview(),
             Command::SplitRight => self.split_focused(SplitDir::Right),

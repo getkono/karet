@@ -489,17 +489,19 @@ async fn open_changes_reports_a_file_absent_at_the_revision() {
     pump_until(&mut app, &mut events, answered).await;
     assert_eq!(app.tabs.len(), before, "no diff tab is opened");
 
-    // Unrelated startup events may have overwritten the status; a second
-    // round on the settled backend re-asserts the refusal deterministically.
-    app.open_changes_with("HEAD~1", "HEAD~1");
-    pump_until(&mut app, &mut events, answered).await;
-    assert_eq!(app.tabs.len(), before, "no diff tab is opened");
+    // Not the newest card: an unrelated startup notice (a language server
+    // the test build cannot supervise) can land after the refusal.
+    let titles: Vec<&str> = app
+        .notifications
+        .active()
+        .into_iter()
+        .map(|note| note.title.as_str())
+        .collect();
     assert!(
-        last_message(&app)
-            .as_deref()
-            .is_some_and(|status| status.contains("file does not exist at HEAD~1")),
-        "the refusal names the revision: {:?}",
-        last_message(&app)
+        titles
+            .iter()
+            .any(|title| title.contains("file does not exist at HEAD~1")),
+        "the refusal names the revision: {titles:?}"
     );
 }
 

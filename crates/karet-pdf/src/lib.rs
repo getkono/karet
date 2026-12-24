@@ -358,8 +358,10 @@ fn dest_array_page(
 fn decode_pdf_text_string(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         let units = rest
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]));
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_be_bytes(pair));
         char::decode_utf16(units)
             .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect()
@@ -422,8 +424,10 @@ startxref\n\
         // The empty page renders as opaque white.
         assert!(page.as_ref().is_some_and(|p| {
             p.rgba()
-                .chunks_exact(4)
-                .all(|px| px == [255, 255, 255, 255])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| *px == [255, 255, 255, 255])
         }));
     }
 
@@ -529,15 +533,15 @@ trailer<</Size 6/Root 1 0 R>>\n%%EOF";
         // The interpreter must have drawn the rectangle: some pixels are black…
         let has_black = page.as_ref().is_some_and(|p| {
             p.rgba()
-                .chunks_exact(4)
-                .any(|px| px[0] < 16 && px[1] < 16 && px[2] < 16)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|&[r, g, b, _]| r < 16 && g < 16 && b < 16)
         });
         // …and the margin is still white.
-        let has_white = page.as_ref().is_some_and(|p| {
-            p.rgba()
-                .chunks_exact(4)
-                .any(|px| px == [255, 255, 255, 255])
-        });
+        let has_white = page
+            .as_ref()
+            .is_some_and(|p| p.rgba().as_chunks::<4>().0.contains(&[255, 255, 255, 255]));
         assert!(
             has_black,
             "expected the filled rectangle to render as black pixels"

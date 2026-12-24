@@ -267,6 +267,7 @@ impl Command {
             Self::SearchToggleCase => "case",
             Self::SearchToggleWord => "word",
             Self::MarkdownPreviewSide => "preview",
+            Self::MarkdownPreviewFullPane => "full preview",
             Self::FormatMarkdownTables => "format tables",
             Self::LatexBuildPreview => "build preview",
             Self::ResizePaneLeft

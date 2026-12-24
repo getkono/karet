@@ -639,9 +639,21 @@ fn land_symbols(app: &mut App, symbols: Vec<karet_core::Symbol>) {
     );
 }
 
+/// A screen width that fits the active tab's whole breadcrumb chain. The chain
+/// paints the file's absolute path, whose length follows the machine's temp
+/// dir, so a fixed width cuts the symbols off under a long `TMPDIR`. Each path
+/// character takes at most one column and each separator at most four more.
+fn breadcrumb_width(app: &App) -> u16 {
+    let path = app.tabs[app.active]
+        .path()
+        .map_or(0, |path| path.as_os_str().len());
+    u16::try_from(120 + 5 * path).unwrap_or(u16::MAX)
+}
+
 /// Draw the shell and return the only pane's painted breadcrumb row.
 fn breadcrumb_row(app: &mut App) -> String {
-    let painted = screen(app, 120, 12);
+    let width = breadcrumb_width(app);
+    let painted = screen(app, width, 12);
     let row = app
         .last_frame
         .panes
@@ -696,7 +708,8 @@ fn clicking_a_symbol_segment_opens_its_siblings_and_accepting_one_jumps_there() 
     app.tabs[app.active]
         .editor
         .set_carets(&[LineCol::new(2, 5)]);
-    let _ = screen(&mut app, 120, 12);
+    let width = breadcrumb_width(&app);
+    let _ = screen(&mut app, width, 12);
     let (row, stop) = app
         .last_frame
         .panes

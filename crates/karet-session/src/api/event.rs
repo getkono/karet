@@ -761,6 +761,9 @@ pub enum Event {
         node: String,
         /// Its edges, in both directions.
         edges: Vec<SeamEdgeView>,
+        /// Its call measures under the active configuration, when it is a function the
+        /// configuration includes.
+        metrics: Option<crate::api::SeamCallMetricsView>,
         /// Its source lines with context, or a reader-facing reason there are none.
         ///
         /// Carried by the same event as the edges rather than by a second round trip:
@@ -896,9 +899,13 @@ pub enum Event {
         version: u64,
         /// Cursor line used for the request.
         line: u32,
-        /// Attribution for the requested line, or `None` when the file has no
-        /// committed history available.
-        attribution: Option<BlameAttribution>,
+        /// Attribution for the requested line; `Ok(None)` when the file has no
+        /// committed history available, the document is unknown, or the
+        /// buffer has moved past `version`; `Err` with a user-facing reason
+        /// when the repository could not be read. A failure is never also
+        /// raised as a notification: blame runs on every cursor move, so a
+        /// persistent failure would raise one per move.
+        attribution: Result<Option<BlameAttribution>, String>,
     },
     /// A document's uncommitted lines against `HEAD`, answering
     /// [`VcsCommand::LineChanges`].

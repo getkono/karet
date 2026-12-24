@@ -81,11 +81,15 @@ pub enum BackendError {
 ///   answers [`Event::Closed`](crate::api::Event::Closed) only when it drops
 ///   the last reference: closing a document still open elsewhere, or one that
 ///   is unknown, answers nothing.
-/// - **Withdrawn**: a request cancelled with `Cancel`, one superseded by a
+/// - **Withdrawn**: a request cancelled with `Cancel`, and one superseded by a
 ///   newer request of the same kind (a seam index, query or node; an AI commit
-///   message), and a `Blame` for a buffer version that has since moved on
-///   answer nothing. A cancelled save is the one cancellation that still
-///   answers, with the `save cancelled` notification described above.
+///   message), answer nothing. A cancelled save is the one cancellation that
+///   still answers, with the `save cancelled` notification described above.
+///   A `Blame` is never withdrawn: one for an unknown document or a buffer
+///   version that has since moved on answers
+///   [`Event::BlameResult`](crate::api::Event::BlameResult) with no
+///   attribution, and a failure answers it with the reason rather than a
+///   notification.
 pub trait Backend: Send + Sync {
     /// Submit `command`, tagged with `id` so its answering event can be correlated.
     ///

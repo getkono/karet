@@ -161,8 +161,8 @@ pub(crate) struct LspManager {
     /// keystroke fails to enqueue. The resulting notification is a persistent
     /// card -- warnings never auto-dismiss, and only transient cards are evicted --
     /// so reporting per failure grew an unbounded stack the user had to clear by
-    /// hand. Reported once per outage instead, and cleared by the first delivery
-    /// that succeeds.
+    /// hand. Reported once per outage instead, and cleared only once the queue
+    /// has really recovered (see [`Self::note_delivered`]).
     sync_failure_reported: HashSet<SlotKey>,
     /// Providers whose launch preflight has already been reported in this
     /// generation, so a failed one is explained once rather than per document.
@@ -481,7 +481,7 @@ impl LspManager {
         language: &str,
         root: &Path,
     ) -> bool {
-        if !provider::is_astro(provider, spec) || spec.initialization_options.is_some() {
+        if !provider::is_astro(provider, spec) || spec.options.initialization_options.is_some() {
             return true;
         }
         let managed = || {
@@ -490,13 +490,13 @@ impl LspManager {
                 &LanguageServerId::new(provider::ASTRO),
                 language,
             )
-            .and_then(|managed| managed.initialization_options)
+            .and_then(|managed| managed.options.initialization_options)
         };
         if let Some(options) = provider::project_typescript_sdk(Path::new(&spec.command), root)
             .map(|tsdk| provider::typescript_sdk_options(&tsdk))
             .or_else(managed)
         {
-            spec.initialization_options = Some(options);
+            spec.options.initialization_options = Some(options);
             return true;
         }
         // Refusing to launch is the honest outcome: Astro would reject the
@@ -777,9 +777,7 @@ impl LspManager {
                 }
                 undelivered.push(key);
             } else {
-                // Delivery works again: forget the suppression so a *later* outage
-                // is reported rather than silenced by one that has since cleared.
-                self.sync_failure_reported.remove(&key);
+                self.note_delivered(&key, &tx);
             }
         }
         // A dropped `didOpen` used to be silent, and was the worst of the silent
@@ -791,6 +789,21 @@ impl LspManager {
             retired.absorb(self.report_undelivered(&key, "the server's command queue is full"));
         }
         retired
+    }
+
+    /// Record that a document-sync command reached `key`'s queue, forgetting a
+    /// reported outage once the queue has really recovered.
+    ///
+    /// A successful send alone is not recovery: a task that frees one slot of a
+    /// full queue accepts the next command and refuses the one after, so
+    /// clearing on any success reported the same outage again with nearly every
+    /// keystroke. The suppression is lifted only while at least half the queue
+    /// is free, so a *later* outage is still reported rather than silenced by
+    /// one that has since cleared.
+    fn note_delivered(&mut self, key: &SlotKey, tx: &mpsc::Sender<ServerCmd>) {
+        if tx.capacity().saturating_mul(2) >= tx.max_capacity() {
+            self.sync_failure_reported.remove(key);
+        }
     }
 
     /// Report that a document-sync command never reached its server, and retire
@@ -872,7 +885,7 @@ impl LspManager {
             {
                 undelivered.push(key);
             } else {
-                self.sync_failure_reported.remove(&key);
+                self.note_delivered(&key, &tx);
             }
         }
         // A dropped `didChange` leaves the server's copy of the file behind the

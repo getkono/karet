@@ -14,6 +14,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::Sender;
 
+use karet_seam::CallGraph;
+use karet_seam::GraphOptions;
 use karet_seam::IndexOptions;
 use karet_seam::SeamIndex;
 use karet_seam::SeamPath;
@@ -32,6 +34,7 @@ mod project;
 mod sync;
 
 pub(crate) use project::edges_of;
+use project::metrics_of;
 pub(crate) use project::node_view;
 pub(crate) use project::summary_of;
 
@@ -103,6 +106,11 @@ struct Worker {
     pool: ParserPool,
     /// The one file kept in memory for source previews.
     preview: Option<preview::PreviewSource>,
+    /// The call graph under the active configuration, built on first need.
+    ///
+    /// Lazily, because most of a session's node requests are for types and modules, and
+    /// a large workspace's graph is worth building once rather than on every edit.
+    calls: Option<CallGraph>,
 }
 
 fn run(jobs: &Receiver<SeamJob>, events: &EventTx, cache_dir: Option<PathBuf>) {
@@ -188,6 +196,8 @@ impl Worker {
 
         self.available = project::configurations_for(root);
         self.configuration = self.available.first().cloned();
+        // Measured under the configuration just replaced, whatever the walk returns.
+        self.calls = None;
 
         let observer = sync::Observer::new(id, &cache, self.configuration.clone(), events);
         let built = karet_seam::index_workspace_with(root, options, &observer);
@@ -331,6 +341,36 @@ impl Worker {
     /// invalidated by the same keypress, and splitting them would let the pane show one
     /// node's source beneath another node's relations.
     fn node(&mut self, id: RequestId, path: &str, events: &EventTx) {
+        // Only a node with calls to show needs the graph: a type or a module answers
+        // without one, so selecting them never pays for a build.
+        let involves_calls = |index: &SeamIndex| {
+            path.parse::<SeamPath>()
+                .ok()
+                .and_then(|parsed| index.resolve(&parsed))
+                .is_some_and(|node| {
+                    index.calls().callable(node).is_some()
+                        || index
+                            .edges()
+                            .to_of_kind(node, karet_seam::EdgeKind::Calls)
+                            .next()
+                            .is_some()
+                })
+        };
+        if self.calls.is_none()
+            && let Some(index) = self.index.as_ref()
+            && involves_calls(index)
+        {
+            self.calls = Some(CallGraph::build(
+                index,
+                &GraphOptions {
+                    configuration: self
+                        .configuration
+                        .clone()
+                        .unwrap_or_else(Configuration::unconfigured),
+                    ..GraphOptions::default()
+                },
+            ));
+        }
         let Some(index) = self.index.as_ref() else {
             // Empty rather than silent, matching what an unknown node already answers.
             events.emit(
@@ -338,6 +378,7 @@ impl Worker {
                 Event::SeamNodeDetail {
                     node: path.to_owned(),
                     edges: Vec::new(),
+                    metrics: None,
                     preview: Err(preview::no_index()),
                 },
             );
@@ -352,7 +393,13 @@ impl Worker {
                 .file_path(node.location.file)
                 .map(|file| (file.to_path_buf(), node.location))
         });
-        let edges = target.map(|node| edges_of(index, node)).unwrap_or_default();
+        let graph = self.calls.as_ref();
+        let edges = target
+            .map(|node| edges_of(index, graph, node))
+            .unwrap_or_default();
+        let metrics = target
+            .zip(graph)
+            .and_then(|(node, graph)| metrics_of(graph, node));
         let preview = match located {
             Some((file, at)) => preview::preview_for(&mut self.preview, &file, at.range, at.header),
             None => Err(preview::no_index()),
@@ -362,6 +409,7 @@ impl Worker {
             Event::SeamNodeDetail {
                 node: path.to_owned(),
                 edges,
+                metrics,
                 preview,
             },
         );
@@ -382,7 +430,12 @@ impl Worker {
     }
 
     /// Re-evaluate membership and rollups under the active configuration.
+    ///
+    /// Every change to the index or the configuration comes through here, so this is
+    /// also where the call graph measured from them is dropped, to be rebuilt on the
+    /// next node request that needs it.
     fn apply_configuration(&mut self) {
+        self.calls = None;
         let (Some(index), Some(configuration)) = (self.index.as_mut(), self.configuration.as_ref())
         else {
             return;
@@ -465,5 +518,84 @@ mod tests {
     fn superseding_is_per_kind_rather_than_newest_wins() {
         assert!(!supersedes(&node_job("a"), &query_job("lens:api")));
         assert!(!supersedes(&query_job("lens:api"), &node_job("a")));
+    }
+
+    /// The kind `path` resolves to in the worker's index, so a test can prove the node it
+    /// asks about exists and is the kind it means, not an unknown path answered empty.
+    fn kind_of(worker: &Worker, path: &str) -> Option<karet_seam::NodeKind> {
+        let index = worker.index.as_ref()?;
+        let id = index.resolve(&path.parse::<SeamPath>().ok()?)?;
+        index.node(id).map(|node| node.kind)
+    }
+
+    #[test]
+    fn selecting_a_type_or_a_module_never_builds_the_call_graph() {
+        if karet_treesitter::languages::RUST.is_none() {
+            return;
+        }
+        let Ok(dir) = tempfile::tempdir() else {
+            return;
+        };
+        let src = dir.path().join("src");
+        let written = std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"calls\"\nversion = \"0.1.0\"\n",
+        )
+        .and_then(|()| std::fs::create_dir_all(&src))
+        .and_then(|()| {
+            std::fs::write(
+                src.join("lib.rs"),
+                "pub fn top() { leaf(); }\nfn leaf() {}\npub struct Shape;\n\
+                 pub mod geometry {\n    pub struct Point;\n}\n",
+            )
+        });
+        assert!(written.is_ok(), "{written:?}");
+        let (events, mut rx) = EventTx::channel();
+        let mut worker = Worker::default();
+        worker.execute(
+            SeamJob::Index {
+                id: RequestId(1),
+                root: dir.path().to_path_buf(),
+                options: IndexOptions::default(),
+                mode: SeamSync::Forced,
+            },
+            &events,
+        );
+        assert!(worker.index.is_some(), "the package must index");
+        assert_eq!(
+            kind_of(&worker, "calls::Shape"),
+            Some(karet_seam::NodeKind::Type)
+        );
+        assert_eq!(
+            kind_of(&worker, "calls::geometry"),
+            Some(karet_seam::NodeKind::Module)
+        );
+
+        for path in ["calls::Shape", "calls::geometry"] {
+            worker.execute(node_job(path), &events);
+            assert!(
+                worker.calls.is_none(),
+                "selecting {path} built the call graph"
+            );
+        }
+        // Each request was still answered, with the detail of the node it asked about.
+        let mut answered = Vec::new();
+        while let Ok((_, event)) = rx.try_recv() {
+            if let Event::SeamNodeDetail { node, .. } = event {
+                answered.push(node);
+            }
+        }
+        assert_eq!(answered, ["calls::Shape", "calls::geometry"]);
+
+        // The control: a function does need the graph, so the guard is what kept it unbuilt.
+        assert_eq!(
+            kind_of(&worker, "calls::top"),
+            Some(karet_seam::NodeKind::Function)
+        );
+        worker.execute(node_job("calls::top"), &events);
+        assert!(
+            worker.calls.is_some(),
+            "a function's detail builds the graph"
+        );
     }
 }

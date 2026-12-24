@@ -175,6 +175,9 @@ pub(super) struct MarkdownPreviewRender<'a> {
     pub(super) root: &'a Path,
     /// Source editor line to align with, for an in-editor preview.
     pub(super) source_scroll: Option<usize>,
+    /// Whether the preview scrolls on its own, aligning with `source_scroll` only when
+    /// it re-wraps rather than on every frame.
+    pub(super) free_scroll: bool,
     /// Mermaid fences to render, and the images to paint.
     pub(super) env: PreviewEnv<'a>,
     /// The live pointer selection to lay over the preview's rows, if any.
@@ -202,7 +205,8 @@ pub(super) fn draw_markdown_preview(
         images.generation(),
         preview.env.icon_style,
     );
-    if *preview.rendered != Some(key) {
+    let rewrap = *preview.rendered != Some(key);
+    if rewrap {
         let mut doc = karet_markdown::parse(&preview.buffer.text());
         if let Some(languages) = preview.env.mermaid {
             substitute_mermaid(&mut doc, languages);
@@ -214,9 +218,18 @@ pub(super) fn draw_markdown_preview(
         // being sized bumps it, and the next frame re-wraps it as a chip.
         *preview.rendered = Some(key);
     }
-    if let Some(source_line) = preview.source_scroll {
-        *preview.scroll =
-            u16::try_from(preview.wrapped.wrapped_line_for_source(source_line)).unwrap_or(u16::MAX);
+    // A re-wrap moves every row, so a free-scrolling preview re-anchors on it too. A
+    // preview already on the source's line keeps its row: one line can wrap to many
+    // rows, and snapping to the first would undo every wheel step inside it.
+    if let Some(source_line) = preview
+        .source_scroll
+        .filter(|_| rewrap || !preview.free_scroll)
+    {
+        let last = preview.buffer.line_count().saturating_sub(1);
+        let row = preview
+            .wrapped
+            .follow_source(usize::from(*preview.scroll), source_line, last);
+        *preview.scroll = u16::try_from(row).unwrap_or(u16::MAX);
     }
     let mut state = MarkdownViewState {
         scroll: *preview.scroll,
@@ -283,6 +296,43 @@ pub(super) fn draw_markdown_preview(
     }
     hits.extend(image_hits);
     (hits, region)
+}
+
+/// Draw a code tab's view-local Markdown preview into `area`.
+///
+/// Beside its source, the preview follows the source editor's scroll every frame.
+/// Across the whole pane there is no visible source to follow, so it aligns with the
+/// source only when it (re-)wraps, and otherwise scrolls by wrapped row on its own;
+/// the scroll commands keep the hidden source on the nearest anchor, so returning to
+/// the split lands both where the preview was.
+pub(super) fn draw_editor_preview(
+    f: &mut Frame,
+    ctx: &PaneCtx,
+    area: Rect,
+    (buffer, path, source_line): (&TextBuffer, &Path, usize),
+    preview: &mut crate::tab::MarkdownPreviewState,
+    hits: &mut ScrollHits,
+) -> (Vec<crate::app::MarkdownLinkHit>, crate::app::SelectRegion) {
+    draw_markdown_preview(
+        f,
+        ctx.theme,
+        area,
+        MarkdownPreviewRender {
+            buffer,
+            wrapped: &mut preview.wrapped,
+            rendered: &mut preview.rendered,
+            scroll: &mut preview.scroll,
+            hover: ctx.markdown_link_hover,
+            source: path,
+            root: ctx.root,
+            source_scroll: Some(source_line),
+            free_scroll: preview.full_pane,
+            env: ctx.preview,
+            selection: ctx.selection,
+        },
+        hits,
+        ScrollSurface::EditorPreview,
+    )
 }
 
 fn apply_markdown_osc8(

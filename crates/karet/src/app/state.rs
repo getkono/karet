@@ -262,6 +262,10 @@ pub(crate) struct DocState {
     /// The buffer version each held hint set is positioned against: the
     /// version it was answered for, then each version an edit carried it to.
     pub(crate) inlay_version: HashMap<DocumentId, u64>,
+    /// The buffer version each held hint set was *answered* for, which edits
+    /// do not move. A server keys the payloads it defers to this version, so
+    /// a set the buffer has moved past is not resolved from.
+    pub(crate) inlay_answered: HashMap<DocumentId, u64>,
     /// What each cached hint set covers, so an unchanged viewport asks again
     /// for nothing.
     pub(crate) inlay_covered: HashMap<DocumentId, HintRange>,
@@ -325,6 +329,35 @@ pub(crate) struct Scm {
     pub(crate) repository_request: Option<RequestId>,
     /// The repository action currently running, if any.
     pub(crate) operation: Option<VcsAction>,
+}
+
+/// Why inline blame last failed, kept until a blame attributes a line.
+///
+/// Inline blame runs on every cursor move, so a failure is never a
+/// notification: it is logged once per distinct reason and shown only when
+/// the user asks for the line's blame.
+#[derive(Default)]
+pub(crate) struct BlameFailure {
+    /// The latest failure's reason.
+    pub(crate) reason: Option<String>,
+    /// Every distinct reason already written to the log.
+    logged: HashSet<String>,
+}
+
+impl BlameFailure {
+    /// Keep `reason` as the latest failure; `true` the first time it is seen
+    /// since the last [`clear`](Self::clear), so it is logged only then.
+    pub(crate) fn record(&mut self, reason: String) -> bool {
+        let first = self.logged.insert(reason.clone());
+        self.reason = Some(reason);
+        first
+    }
+
+    /// Forget every failure: a blame has attributed a line again.
+    pub(crate) fn clear(&mut self) {
+        self.reason = None;
+        self.logged.clear();
+    }
 }
 
 /// Live current-buffer blame that still matches the active document and cursor.

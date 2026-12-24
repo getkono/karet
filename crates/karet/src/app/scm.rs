@@ -183,6 +183,9 @@ impl App {
     }
 
     /// Open the attributed commit for the current line in the standard commit tab.
+    ///
+    /// With no attributed commit, state why when blame failed: inline blame
+    /// raises nothing on failure, so this is where the reason surfaces.
     pub(super) fn open_live_blame_detail(&mut self) {
         let hash = self
             .live_blame
@@ -191,6 +194,12 @@ impl App {
             .map(str::to_string);
         if let Some(hash) = hash {
             self.open_commit(hash);
+        } else if let Some(reason) = self.blame_failure.reason.clone() {
+            self.notify(
+                Report::Refusal,
+                NotificationKind::Vcs,
+                format!("no blame: {reason}"),
+            );
         }
     }
 

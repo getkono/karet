@@ -135,6 +135,30 @@ impl WrappedDocument {
             usize::MAX,
         )
     }
+
+    /// The wrapped line a view scrolled to `current` should show to stay on 0-based
+    /// `source_line`: `current` itself while it already projects onto that line, and
+    /// [`wrapped_line_for_source`](Self::wrapped_line_for_source) otherwise.
+    ///
+    /// The projection is lossy where one source line wraps to many rows (a tall table
+    /// row, a long paragraph), so re-deriving the row from the source line every frame
+    /// would snap a view scrolled inside such a line back to its first row. A caller
+    /// clamps source lines to its own buffer; `last_source_line` applies that clamp
+    /// here, so rows past the source's last line still count as on it.
+    #[must_use]
+    pub fn follow_source(
+        &self,
+        current: usize,
+        source_line: usize,
+        last_source_line: usize,
+    ) -> usize {
+        let current = current.min(self.lines.len().saturating_sub(1));
+        if self.source_line_for_wrapped(current).min(last_source_line) == source_line {
+            current
+        } else {
+            self.wrapped_line_for_source(source_line)
+        }
+    }
 }
 
 /// Project `input` from one anchor axis onto the other, interpolating proportionally

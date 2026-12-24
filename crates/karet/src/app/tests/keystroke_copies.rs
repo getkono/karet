@@ -5,6 +5,11 @@
 //! snapshot was never materialized: any of them falling back to
 //! `buffer.text()`-style copying would build it.
 
+// A table's line ranges are a list holding one range here, not a range to
+// collect (the libraries allow this lint workspace-wide; the app does not
+// inherit `[workspace.lints]`).
+#![allow(clippy::single_range_in_vec_init)]
+
 use std::sync::Arc;
 
 use ratatui::Terminal;

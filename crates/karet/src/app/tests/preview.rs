@@ -295,6 +295,201 @@ fn preview_state_is_not_copied_to_a_split_view() {
     );
 }
 
+fn full_pane(app: &App) -> Option<bool> {
+    app.tabs[app.active]
+        .markdown_preview
+        .as_ref()
+        .map(|preview| preview.full_pane)
+}
+
+#[test]
+fn full_pane_preview_fills_the_pane_and_gives_the_source_no_rect() {
+    let mut app = markdown_app(SYNC_DOC);
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(
+        full_pane(&app),
+        Some(true),
+        "opens straight into the full pane"
+    );
+    assert_eq!(app.keyboard.focus(), Focus::Editor);
+
+    let _ = screen(&mut app, 100, 12);
+
+    let preview = app.last_frame.markdown_preview_rect();
+    let editor = app.last_frame.editor_rect();
+    assert_eq!(editor.area(), 0, "the hidden source takes no clicks");
+    assert_eq!(preview.width, app.last_frame.main_rect.width);
+}
+
+#[test]
+fn full_pane_toggle_returns_to_the_split_and_the_eye_closes_either_layout() {
+    let mut app = rendered_preview_app();
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(full_pane(&app), Some(true), "the split widens in place");
+
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(full_pane(&app), Some(false));
+    let _ = screen(&mut app, 100, 12);
+    assert!(app.last_frame.editor_rect().width > 0);
+    assert!(app.last_frame.markdown_preview_rect().width > 0);
+
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    app.dispatch(Command::MarkdownPreviewSide);
+    assert_eq!(full_pane(&app), None);
+}
+
+#[test]
+fn full_pane_preview_is_a_no_op_on_a_non_markdown_tab() {
+    let mut app = app();
+    app.push_tab(text_tab("main.rs", "fn main() {}"));
+
+    app.dispatch(Command::MarkdownPreviewFullPane);
+
+    assert!(app.tabs[app.active].markdown_preview.is_none());
+    assert!(last_message(&app).is_some());
+}
+
+/// A rig whose one tab is a Markdown document with a backend applying its edits.
+fn markdown_rig(marked: &str) -> super::harness::Rig {
+    let mut rig = super::harness::Rig::new(marked);
+    let idx = rig.app.active;
+    if let TabKind::Code { file_type, .. } = &mut rig.app.tabs[idx].kind {
+        *file_type = language_type("Markdown");
+    }
+    rig
+}
+
+#[test]
+fn full_pane_preview_never_edits_the_hidden_source_by_key_or_paste() {
+    use super::harness::Step;
+    let mut rig = markdown_rig("a|b");
+    rig.app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(rig.app.active_editor_tab(), EditorTab::Pager);
+    rig.app.clipboard.set("clip").unwrap_or_default();
+
+    let plain = KeyModifiers::NONE;
+    for code in [KeyCode::Char('z'), KeyCode::Enter, KeyCode::Backspace] {
+        rig.step(Step::Key(code, plain));
+    }
+    // The pager's bare letters are for read-only views: `q` must not close a document.
+    rig.step(Step::Key(KeyCode::Char('q'), plain));
+    rig.step(Step::Key(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    rig.step(Step::Cmd(Command::Paste));
+    rig.app.handle_paste("pasted".to_owned());
+    assert_eq!(rig.app.tabs.len(), 1, "q kept the document open");
+    assert_eq!(rig.marked(), "a|b");
+
+    // Back beside the source, the same paste lands, so the rig does apply edits.
+    rig.step(Step::Cmd(Command::MarkdownPreviewFullPane));
+    rig.app.handle_paste("x".to_owned());
+    assert_eq!(rig.marked(), "ax|b");
+}
+
+#[test]
+fn full_pane_preview_still_saves_the_hidden_source() {
+    let mut app = markdown_app(SYNC_DOC);
+    let backend = Arc::new(RecordingBackend::new());
+    app.backend = Some(backend.clone());
+    if let TabKind::Code { doc, .. } = &mut app.tabs[app.active].kind {
+        *doc = Some(DocumentId(9));
+    }
+    app.keyboard.focus_editor();
+    app.dispatch(Command::MarkdownPreviewFullPane);
+
+    send_key(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+
+    assert_eq!(saved_docs(&backend), vec![DocumentId(9)]);
+}
+
+#[test]
+fn a_focused_sidebar_keeps_its_plain_letters_beside_a_full_pane_preview() {
+    let mut app = markdown_app(SYNC_DOC);
+    let backend = Arc::new(RecordingBackend::new());
+    app.backend = Some(backend.clone());
+    if let TabKind::Code { doc, .. } = &mut app.tabs[app.active].kind {
+        *doc = Some(DocumentId(9));
+    }
+    app.keyboard.focus_editor();
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    app.sidebar_panel = SidebarPanel::Explorer;
+    app.keyboard.focus_sidebar();
+
+    // Ctrl+S is the Save chord the preview forwards; with the sidebar focused it
+    // must not fire through the preview's fallback.
+    send_key(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    send_key(&mut app, KeyCode::Char('a'), KeyModifiers::NONE);
+
+    assert!(
+        app.explorer.is_editing(),
+        "the Explorer's `a` (New File) reached the focused sidebar"
+    );
+    assert!(
+        saved_docs(&backend).is_empty(),
+        "the unfocused preview saved"
+    );
+}
+
+#[test]
+fn a_full_pane_preview_runs_a_global_sequence_ending_in_a_plain_letter() {
+    let mut app = markdown_app(SYNC_DOC);
+    app.keyboard.focus_editor();
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    assert_eq!(full_pane(&app), Some(true));
+
+    // `Ctrl+K V` (Markdown Preview to the Side) ends in a bare `v`, but it is a
+    // Global sequence, not one of the pager's single letters.
+    send_key(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+    send_key(&mut app, KeyCode::Char('v'), KeyModifiers::NONE);
+
+    assert_eq!(full_pane(&app), None, "Ctrl+K V closed the preview");
+}
+
+#[test]
+fn a_merge_conflict_outranks_the_full_pane_preview_for_keys_and_paste() {
+    let mut rig = markdown_rig("a|b");
+    rig.app.dispatch(Command::MarkdownPreviewFullPane);
+    let idx = rig.app.active;
+    rig.app.tabs[idx].merge_conflict = Some(crate::tab::MergeConflictState::loading());
+
+    assert_eq!(rig.app.active_editor_tab(), EditorTab::Plain);
+    rig.app.handle_paste("x".to_owned());
+    assert_eq!(
+        rig.marked(),
+        "ax|b",
+        "the visible conflict editor takes the paste"
+    );
+}
+
+#[test]
+fn full_pane_preview_scrolls_by_wrapped_row_and_carries_the_source_along() {
+    // One source line that wraps to many preview rows, then a heading after it.
+    let doc = format!("# a\n\n{}\n\n# b\n", "word ".repeat(200));
+    let mut app = markdown_app(&doc);
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    let _ = screen(&mut app, 100, 12);
+
+    app.dispatch(Command::ScrollDown);
+    app.dispatch(Command::ScrollDown);
+    app.dispatch(Command::ScrollDown);
+    let _ = screen(&mut app, 100, 12);
+    // Row 3 sits inside the paragraph, whose only anchor is its first row: beside
+    // the source the preview snaps back to that anchor, but full-pane it stays put.
+    assert_eq!(preview_scroll(&app), 3);
+    assert_eq!(
+        app.tabs[app.active].editor.scroll_line(),
+        2,
+        "the hidden source follows to the paragraph"
+    );
+
+    app.dispatch(Command::Bottom);
+    let _ = screen(&mut app, 100, 12);
+    assert_eq!(app.tabs[app.active].editor.scroll_line(), 4);
+
+    app.dispatch(Command::Top);
+    assert_eq!(preview_scroll(&app), 0);
+    assert_eq!(app.tabs[app.active].editor.scroll_line(), 0);
+}
+
 /// A standalone DOCX-style preview tab over `md`, with a wrapped model (standing
 /// in for the first draw) and an initial `scroll`.
 #[cfg(feature = "docx")]

@@ -291,6 +291,7 @@ impl App {
         self.docs.inlay_failures.remove(&doc);
         self.docs.inlay_hints.insert(doc, hints);
         self.docs.inlay_version.insert(doc, version);
+        self.docs.inlay_answered.insert(doc, version);
         // Coverage only from the current epoch. An answer from before the last
         // invalidation is worth painting, but it was produced under conditions
         // that have since changed -- during startup, by a provider that was not
@@ -298,6 +299,7 @@ impl App {
         if pending.epoch == self.docs.inlay_epoch {
             self.docs.inlay_covered.insert(doc, pending.asked);
         }
+        self.follow_deferred_inlay_click(doc);
     }
 
     /// Note that the request outstanding for `doc` went unanswered.
@@ -345,9 +347,18 @@ impl App {
     pub(crate) fn forget_inlay_hints(&mut self, doc: DocumentId) {
         self.docs.inlay_hints.remove(&doc);
         self.docs.inlay_version.remove(&doc);
+        self.docs.inlay_answered.remove(&doc);
         self.docs.inlay_covered.remove(&doc);
         self.docs.inlay_pending.remove(&doc);
         self.docs.inlay_failures.remove(&doc);
+        if self
+            .inlay_ui
+            .deferred
+            .as_ref()
+            .is_some_and(|deferred| deferred.doc == doc)
+        {
+            self.inlay_ui.deferred = None;
+        }
     }
 
     /// Drop every document's hints and every request for them, when they are
@@ -361,6 +372,7 @@ impl App {
     pub(crate) fn forget_all_inlay_hints(&mut self) {
         self.docs.inlay_hints.clear();
         self.docs.inlay_version.clear();
+        self.docs.inlay_answered.clear();
         self.docs.inlay_covered.clear();
         self.docs.inlay_pending.clear();
         self.docs.inlay_quiet_until.clear();
@@ -433,6 +445,27 @@ impl App {
             shift::shift_hints(hints, edits);
         }
         self.docs.inlay_version.insert(doc, to);
+        // A Ctrl+click waiting for the fresh set names its hint by position in
+        // the held set's coordinates, so it moves with them -- and is dropped
+        // with the hint, when an edit consumes its anchor.
+        if let Some(deferred) = self.inlay_ui.deferred.take_if(|d| d.doc == doc) {
+            self.inlay_ui.deferred =
+                shift_position(deferred.position, edits).map(|position| pointer::DeferredFollow {
+                    position,
+                    ..deferred
+                });
+        }
+    }
+
+    /// Whether `doc`'s held hints were answered for an older buffer than the
+    /// one now open: carried across edits since, they still paint in the right
+    /// place, but a server resolves their payloads against the text it
+    /// answered for, so what it fills in for them is not to be trusted.
+    pub(crate) fn inlay_hints_stale(&self, doc: DocumentId) -> bool {
+        match (self.docs.inlay_answered.get(&doc), self.buffer_version(doc)) {
+            (Some(answered), Some(current)) => *answered != current,
+            _ => false,
+        }
     }
 
     /// The version `doc`'s held hints are positioned against, when it has any.

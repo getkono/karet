@@ -11,7 +11,7 @@ members  = ["crates/*", "xtask"]
 default-members = ["crates/karet"]
 
 [workspace.package]
-version      = "0.7.1"
+version      = "0.8.0"
 edition      = "2024"
 rust-version = "1.92"                  # edition 2024 needs 1.85; pinned deps (gamut 0.3.1,
                                        # ratatui 0.30) raise the real floor
@@ -19,7 +19,6 @@ rust-version = "1.92"                  # edition 2024 needs 1.85; pinned deps (g
 authors      = ["Justin Chung"]
 license      = "MIT OR Apache-2.0"
 repository   = "https://github.com/getkono/karet"
-homepage     = "https://github.com/getkono/karet"
 readme       = "README.md"
 keywords     = ["tui", "editor", "ratatui", "terminal"]
 categories   = ["text-editors", "command-line-utilities"]
@@ -34,28 +33,28 @@ categories   = ["text-editors", "command-line-utilities"]
 # the bumped `0.2.0` package) and break `cargo update`. Path-only keeps them resolvable.
 # (`karet-pdf` keeps its version: it IS published — pure-Rust PDF rasterization has a
 # standalone consumer story; only the app consumes it in-workspace, behind `pdf`.)
-karet-core       = { path = "crates/karet-core", version = "0.7.1" }
-karet-filetype   = { path = "crates/karet-filetype", version = "0.7.1" }
-karet-text       = { path = "crates/karet-text", version = "0.7.1" }
-karet-treesitter = { path = "crates/karet-treesitter", version = "0.7.1" }
-karet-syntax     = { path = "crates/karet-syntax", version = "0.7.1" }
-karet-theme      = { path = "crates/karet-theme", version = "0.7.1" }
-karet-diff       = { path = "crates/karet-diff", version = "0.7.1" }
+karet-core       = { path = "crates/karet-core", version = "0.8.0" }
+karet-filetype   = { path = "crates/karet-filetype", version = "0.8.0" }
+karet-text       = { path = "crates/karet-text", version = "0.8.0" }
+karet-treesitter = { path = "crates/karet-treesitter", version = "0.8.0" }
+karet-syntax     = { path = "crates/karet-syntax", version = "0.8.0" }
+karet-theme      = { path = "crates/karet-theme", version = "0.8.0" }
+karet-diff       = { path = "crates/karet-diff", version = "0.8.0" }
 karet-markdown   = { path = "crates/karet-markdown" }
 karet-cbor       = { path = "crates/karet-cbor" }
 karet-docx       = { path = "crates/karet-docx" }
-karet-jsonrpc    = { path = "crates/karet-jsonrpc", version = "0.7.1" }
-karet-lsp        = { path = "crates/karet-lsp", version = "0.7.1" }
+karet-jsonrpc    = { path = "crates/karet-jsonrpc", version = "0.8.0" }
+karet-lsp        = { path = "crates/karet-lsp", version = "0.8.0" }
 karet-notebook   = { path = "crates/karet-notebook" }
 karet-dap        = { path = "crates/karet-dap" }
-karet-vcs        = { path = "crates/karet-vcs", version = "0.7.1" }
-karet-search     = { path = "crates/karet-search", version = "0.7.1" }
+karet-vcs        = { path = "crates/karet-vcs", version = "0.8.0" }
+karet-search     = { path = "crates/karet-search", version = "0.8.0" }
 karet-seam       = { path = "crates/karet-seam" }
 karet-fuzzy      = { path = "crates/karet-fuzzy" }
 karet-widgets    = { path = "crates/karet-widgets" }
-karet-editor     = { path = "crates/karet-editor", version = "0.7.1" }
-karet-fileview   = { path = "crates/karet-fileview", version = "0.7.1" }
-karet-pdf        = { path = "crates/karet-pdf", version = "0.7.1" }
+karet-editor     = { path = "crates/karet-editor", version = "0.8.0" }
+karet-fileview   = { path = "crates/karet-fileview", version = "0.8.0" }
+karet-pdf        = { path = "crates/karet-pdf", version = "0.8.0" }
 karet-session    = { path = "crates/karet-session" }
 karet-supervisor = { path = "crates/karet-supervisor" }
 karet-watch      = { path = "crates/karet-watch" }
@@ -84,30 +83,37 @@ lsp-async-stub = { version = "0.7.0", default-features = false } # the server's 
 futures        = { version = "0.3.33", default-features = false, features = ["std"] } # the server's Sink-based writer
 # blameline is a standalone library on its OWN SemVer line (NOT the workspace lockstep);
 # pin its independent version here. See crates/blameline/README.md.
-blameline        = { path = "crates/blameline", version = "2.0.4", default-features = false }
+blameline        = { path = "crates/blameline", version = "3.0.0", default-features = false }
 
 # --- shared external dependencies (versions verified via `cargo add`) ---
 # Foundational
 thiserror = "2.0.18"
-tokio     = { version = "1.52.3", default-features = false }  # crates opt into features
+tokio     = { version = "1.53.3", default-features = false }  # crates opt into features
 tracing   = "0.1.44"
 tracing-appender = "0.2.3"
-serde     = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.150"
+serde     = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
 sha2       = "0.10.9"
 hmac       = "0.12.1"                  # jupyter wire signing (with the sha2 pin)
 getrandom  = "0.4.3"                   # OS entropy for the jupyter signing key (already in the zeromq tree)
+# The OS's own syscall shims (no third-party C library), for karet-dap's
+# listener-owner lookup: macOS `proc_pidinfo`, Windows `GetExtendedTcpTable`.
+# Both are already in the tree beneath tokio/mio on those targets.
+libc        = "0.2.189"
+windows-sys = { version = "0.61.2", default-features = false }  # crates opt into API features
 zeromq     = { version = "0.6.0", default-features = false, features = ["tokio-runtime", "tcp-transport"] }  # pure-Rust ZMTP sockets (jupyter wire)
 jupyter-protocol = "2.0.0"
 flate2     = "1.1.9"
 lzma-rust2 = { version = "0.18.0", default-features = false, features = ["std", "xz"] }
 tar        = "0.4.44"
-bytes      = { version = "1.12.0", features = ["serde"] }
+bytes      = { version = "1.12.1", features = ["serde"] }
 secrecy    = "0.10.3"
-time       = { version = "0.3.47", features = ["serde-human-readable", "formatting", "parsing"] }
+http       = "1.4.2"    # spargen-generated runtime: HttpBackend speaks http::Request/Response
+http-body  = "1.0.1"
+time       = { version = "0.3.55", features = ["serde-human-readable", "formatting", "parsing"] }
 # Host-only OpenAPI generator for karet-github. Generated Rust is written to
 # OUT_DIR, so spargen never enters a karet runtime dependency graph.
-spargen   = { version = "=0.2.1", default-features = false }
+spargen   = { version = "=0.6.0", default-features = false }
 # Terminal UI
 ratatui   = "0.30.2"
 crossterm = "0.29.0"
@@ -217,12 +223,15 @@ quick-xml     = "0.38.4"
 # Language intelligence
 lsp-types = "0.97.0"
 # Version control
-# `status` pulls gix-status + dirwalk (untracked) + index + blob-diff; `sha1` is the
-# (mandatory, not-implied) hash backend; `max-performance-safe` is pure-Rust (no C
-# toolchain). We trim the heavy default `extras` (archive/credentials/mailmap/…).
+# `status` pulls gix-status + dirwalk (untracked) + index + blob-diff; `sha1` and
+# `sha256` are the (mandatory, not-implied) hash backends — without `sha256` gix
+# refuses to open a repository made with `git init --object-format=sha256`, failing
+# config load before any operation runs. Both are pure Rust (`sha1-checked`, `sha2`).
+# `max-performance-safe` is pure-Rust (no C toolchain). We trim the heavy default
+# `extras` (archive/credentials/mailmap/…).
 # NOTE: the `blameline` crate enables gix's `blame` feature; feature unification means
 # the workspace build compiles gix's blame module even though it's not listed here.
-gix = { version = "0.85.0", default-features = false, features = ["status", "max-performance-safe", "sha1", "revision"] }
+gix = { version = "0.85.0", default-features = false, features = ["status", "max-performance-safe", "sha1", "sha256", "revision"] }
 # SSH commit-signature parsing (karet-vcs `signature` feature): decode an SSHSIG
 # armored blob to recover the signer's public key + SHA256 fingerprint. Pure-Rust
 # (RustCrypto), no C deps — we trim the optional cipher/curve features we don't use.
@@ -270,7 +279,7 @@ aicommit-core = "0.2.0"
 agent-text = { version = "0.1.1", default-features = false, features = ["claude-code", "codex"] }
 # GitHub REST client (karet-github). Pure-Rust TLS via rustls (ring), no OpenSSL /
 # native-tls system dependency. Blocking API so callers need no async runtime.
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 # Application-only
 clap               = { version = "4.6.1", features = ["derive"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
@@ -288,3 +297,18 @@ expect_used   = "warn"
 panic         = "warn"
 todo          = "warn"       # a stub in library code needs a justified #[allow]
 unimplemented = "warn"
+# Lists of line ranges (`Vec<RangeInclusive<u32>>`) are a core model here, so a
+# one-element `vec![a..=b]` is the intended value, not a range to collect.
+single_range_in_vec_init = "allow"
+
+# Slim dev/test debuginfo so target/ stays small under fast iteration (`test`
+# inherits `dev`, package overrides included). Workspace crates (xtask too) keep
+# line tables, so their backtraces and panics still show file:line; dependency
+# frames keep symbol names but lose file:line. For full debuginfo, override with
+# `CARGO_PROFILE_DEV_DEBUG=2` (workspace crates) or
+# `cargo --config 'profile.dev.package."*".debug=2' ...` (dependencies).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

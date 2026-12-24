@@ -719,3 +719,148 @@ fn a_find_bar_match_far_below_the_viewport_ticks_the_scrollbar() {
     let (_, y) = ticks[0];
     assert!(y > area.height / 2, "tick at row {y}");
 }
+
+/// The document from issue 846: a table whose rows each wrap to several grid lines in
+/// a side-by-side preview, then a closing line only reachable past the table.
+fn tall_table_preview() -> App {
+    let row = "alpha bravo charlie delta echo foxtrot golf hotel india juliett kilo lima \
+               mike november oscar papa quebec romeo sierra tango uniform victor whiskey \
+               xray yankee zulu";
+    let mut text = String::from("# Title\n\n| A | B |\n| --- | --- |\n");
+    for i in 1..=6 {
+        text.push_str(&format!("| row {i} | {row} |\n"));
+    }
+    text.push_str("\nLAST LINE\n");
+    let mut app = app();
+    let mut tab = text_tab("notes.md", &text);
+    if let TabKind::Code { file_type, .. } = &mut tab.kind {
+        *file_type = language_type("Markdown");
+    }
+    app.push_tab(tab);
+    app.dispatch(Command::MarkdownPreviewSide);
+    screen(&mut app, 80, 24);
+    app
+}
+
+fn preview_scroll(app: &App) -> u16 {
+    app.tabs[app.active]
+        .markdown_preview
+        .as_ref()
+        .map_or(0, |preview| preview.scroll)
+}
+
+/// Whether the preview pane, and not the source beside it, shows `needle`.
+fn preview_shows(app: &mut App, needle: &str) -> bool {
+    let rows = screen(app, 80, 24);
+    let rect = app.last_frame.markdown_preview_rect();
+    rows.iter()
+        .skip(rect.y.into())
+        .take(rect.height.into())
+        .any(|row| {
+            let cells: String = row
+                .chars()
+                .skip(rect.x.into())
+                .take(rect.width.into())
+                .collect();
+            cells.contains(needle)
+        })
+}
+
+#[test]
+fn the_wheel_over_a_preview_scrolls_through_a_tall_table_to_the_last_line() {
+    let mut app = tall_table_preview();
+    let rect = app.last_frame.markdown_preview_rect();
+    assert!(!preview_shows(&mut app, "LAST LINE"), "starts at the top");
+    let mut reached = false;
+    for notch in 0..60 {
+        let before = preview_scroll(&app);
+        wheel(&mut app, rect.x, rect.y, true);
+        // A frame between notches is where the source line used to snap it back.
+        if preview_shows(&mut app, "LAST LINE") {
+            reached = true;
+            break;
+        }
+        assert!(
+            preview_scroll(&app) > before,
+            "notch {notch} left the preview at row {before}"
+        );
+    }
+    assert!(reached, "the wheel never brought the last line into view");
+}
+
+#[test]
+fn an_edit_keeps_a_preview_scrolled_inside_a_tall_table_row_on_its_row() {
+    let mut app = tall_table_preview();
+    let rect = app.last_frame.markdown_preview_rect();
+    // Wheel until the preview sits below the first row of a source line it wraps.
+    let mut inside = None;
+    for _ in 0..60 {
+        wheel(&mut app, rect.x, rect.y, true);
+        let _ = screen(&mut app, 80, 24);
+        let Some(preview) = app.tabs[app.active].markdown_preview.as_ref() else {
+            break;
+        };
+        let row = usize::from(preview.scroll);
+        let wrapped = &preview.wrapped;
+        if row > wrapped.wrapped_line_for_source(wrapped.source_line_for_wrapped(row)) {
+            inside = Some((preview.scroll, preview.rendered));
+            break;
+        }
+    }
+    let Some((scrolled, rendered)) = inside else {
+        panic!("the wheel never stopped inside a wrapped table row");
+    };
+
+    // Append past the table, so the edit moves no row above it but forces a re-wrap.
+    if let TabKind::Code { buffer, .. } = &mut app.tabs[app.active].kind {
+        let end = u32::try_from(buffer.line_count().saturating_sub(1)).unwrap_or(u32::MAX);
+        let change = karet_core::Change::new(
+            buffer.version(),
+            vec![karet_core::TextEdit {
+                range: karet_core::Range {
+                    start: karet_core::LineCol::new(end, 0),
+                    end: karet_core::LineCol::new(end, 0),
+                },
+                new_text: "appended\n".to_string(),
+            }],
+        );
+        let _ = std::sync::Arc::make_mut(buffer).apply_simple(&change);
+    }
+    let _ = screen(&mut app, 80, 24);
+
+    let preview = app.tabs[app.active].markdown_preview.as_ref();
+    assert_ne!(
+        preview.and_then(|preview| preview.rendered),
+        rendered,
+        "the edit should have re-wrapped the preview"
+    );
+    assert_eq!(
+        preview_scroll(&app),
+        scrolled,
+        "the re-wrap snapped the preview to the first row of its source line"
+    );
+}
+
+#[test]
+fn dragging_the_preview_thumb_into_a_tall_table_does_not_snap_back() {
+    let mut app = tall_table_preview();
+    let hit = app
+        .last_frame
+        .scroll
+        .of(ScrollSurface::EditorPreview)
+        .expect("the tall table should overflow the preview");
+    let track = hit.track.rect();
+    let (start, _) = hit.track.thumb_span().unwrap_or_default();
+
+    press(&mut app, track.x, track.y + start);
+    drag(&mut app, track.x, track.y + start + 2);
+    let dragged = preview_scroll(&app);
+    assert!(dragged > 0, "the drag should have scrolled the preview");
+
+    screen(&mut app, 80, 24);
+    assert_eq!(
+        preview_scroll(&app),
+        dragged,
+        "the preview scrolled back on the next frame"
+    );
+}
