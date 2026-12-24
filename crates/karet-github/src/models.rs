@@ -370,6 +370,23 @@ impl<'de> Deserialize<'de> for IssueFieldInputValue {
     }
 }
 
+/// Fields accepted when creating a pull request.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewPullRequest {
+    /// Pull-request title.
+    pub title: String,
+    /// Source branch or `owner:branch` reference.
+    pub head: String,
+    /// Destination branch.
+    pub base: String,
+    /// Markdown body.
+    pub body: String,
+    /// Whether to create the pull request as a draft.
+    pub draft: bool,
+    /// Whether maintainers may modify the source branch.
+    pub maintainer_can_modify: bool,
+}
+
 #[cfg(test)]
 mod issue_field_tests {
     use super::IssueFieldInputValue;
@@ -389,21 +406,4 @@ mod issue_field_tests {
         assert!(serde_json::from_str::<IssueFieldInputValue>("[1]").is_err());
         Ok(())
     }
-}
-
-/// Fields accepted when creating a pull request.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NewPullRequest {
-    /// Pull-request title.
-    pub title: String,
-    /// Source branch or `owner:branch` reference.
-    pub head: String,
-    /// Destination branch.
-    pub base: String,
-    /// Markdown body.
-    pub body: String,
-    /// Whether to create the pull request as a draft.
-    pub draft: bool,
-    /// Whether maintainers may modify the source branch.
-    pub maintainer_can_modify: bool,
 }

@@ -211,6 +211,97 @@ impl Repository {
     }
 }
 
+/// One step of an interactive-rebase plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum RebaseAction {
+    /// Keep the commit as-is.
+    Pick,
+    /// Keep the commit, stopping to reword its message.
+    Reword,
+    /// Stop at the commit for amending.
+    Edit,
+    /// Meld into the previous commit, keeping both messages.
+    Squash,
+    /// Meld into the previous commit, discarding this message.
+    Fixup,
+    /// Remove the commit.
+    Drop,
+}
+
+impl RebaseAction {
+    /// The verb git's todo file spells this action with.
+    #[must_use]
+    pub const fn verb(self) -> &'static str {
+        match self {
+            Self::Pick => "pick",
+            Self::Reword => "reword",
+            Self::Edit => "edit",
+            Self::Squash => "squash",
+            Self::Fixup => "fixup",
+            Self::Drop => "drop",
+        }
+    }
+}
+
+/// One planned step: the action and the commit it applies to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RebaseStep {
+    /// What to do.
+    pub action: RebaseAction,
+    /// The commit, any resolvable spelling.
+    pub rev: String,
+}
+
+impl Repository {
+    /// Run an interactive rebase onto `onto` with a pre-planned todo list —
+    /// karet is the todo editor, so git never opens one. Steps apply oldest
+    /// first, exactly as a hand-edited todo file reads. `Reword` and `Edit`
+    /// stop the rebase (reword uses the original message; amend then
+    /// continue); conflicts land in the continue/abort/skip flow.
+    ///
+    /// # Errors
+    /// [`VcsError::Git`] on an unresolvable revision, an empty plan, a
+    /// conflict (operation left in progress), or a failed write.
+    pub fn rebase_interactive(&self, onto: &str, steps: &[RebaseStep]) -> Result<(), VcsError> {
+        if steps.is_empty() {
+            return Err(VcsError::Git("empty rebase plan".to_string()));
+        }
+        let onto = self.resolve_commit(onto)?;
+        let mut todo = String::new();
+        for step in steps {
+            let hash = self.resolve_commit(&step.rev)?;
+            todo.push_str(step.action.verb());
+            todo.push(' ');
+            todo.push_str(&hash);
+            todo.push('\n');
+        }
+        let todo_path = self
+            .inner
+            .path()
+            .join(format!("karet-rebase-todo-{}", std::process::id()));
+        std::fs::write(&todo_path, todo).map_err(|error| VcsError::Git(error.to_string()))?;
+        // `GIT_SEQUENCE_EDITOR` runs through sh; single quotes keep an odd
+        // .git path one argument. A quote inside the path cannot be escaped
+        // portably, so refuse rather than mis-execute.
+        let quoted = todo_path.to_string_lossy();
+        if quoted.contains('\'') {
+            let _ = std::fs::remove_file(&todo_path);
+            return Err(VcsError::Git(
+                "repository path contains a quote; interactive rebase unavailable".to_string(),
+            ));
+        }
+        let editor = format!("cp '{quoted}'");
+        let result = self.git_checked_with_env(
+            ["rebase", "--interactive", onto.as_str()],
+            &[("GIT_SEQUENCE_EDITOR", editor.as_str())],
+        );
+        let _ = std::fs::remove_file(&todo_path);
+        result.map(|_| ())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -599,96 +690,5 @@ mod tests {
         assert!(repo.reset(ResetMode::Hard, "not-a-rev").is_err());
         assert!(repo.checkout_detached("not-a-rev").is_err());
         Ok(())
-    }
-}
-
-/// One step of an interactive-rebase plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum RebaseAction {
-    /// Keep the commit as-is.
-    Pick,
-    /// Keep the commit, stopping to reword its message.
-    Reword,
-    /// Stop at the commit for amending.
-    Edit,
-    /// Meld into the previous commit, keeping both messages.
-    Squash,
-    /// Meld into the previous commit, discarding this message.
-    Fixup,
-    /// Remove the commit.
-    Drop,
-}
-
-impl RebaseAction {
-    /// The verb git's todo file spells this action with.
-    #[must_use]
-    pub const fn verb(self) -> &'static str {
-        match self {
-            Self::Pick => "pick",
-            Self::Reword => "reword",
-            Self::Edit => "edit",
-            Self::Squash => "squash",
-            Self::Fixup => "fixup",
-            Self::Drop => "drop",
-        }
-    }
-}
-
-/// One planned step: the action and the commit it applies to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct RebaseStep {
-    /// What to do.
-    pub action: RebaseAction,
-    /// The commit, any resolvable spelling.
-    pub rev: String,
-}
-
-impl Repository {
-    /// Run an interactive rebase onto `onto` with a pre-planned todo list —
-    /// karet is the todo editor, so git never opens one. Steps apply oldest
-    /// first, exactly as a hand-edited todo file reads. `Reword` and `Edit`
-    /// stop the rebase (reword uses the original message; amend then
-    /// continue); conflicts land in the continue/abort/skip flow.
-    ///
-    /// # Errors
-    /// [`VcsError::Git`] on an unresolvable revision, an empty plan, a
-    /// conflict (operation left in progress), or a failed write.
-    pub fn rebase_interactive(&self, onto: &str, steps: &[RebaseStep]) -> Result<(), VcsError> {
-        if steps.is_empty() {
-            return Err(VcsError::Git("empty rebase plan".to_string()));
-        }
-        let onto = self.resolve_commit(onto)?;
-        let mut todo = String::new();
-        for step in steps {
-            let hash = self.resolve_commit(&step.rev)?;
-            todo.push_str(step.action.verb());
-            todo.push(' ');
-            todo.push_str(&hash);
-            todo.push('\n');
-        }
-        let todo_path = self
-            .inner
-            .path()
-            .join(format!("karet-rebase-todo-{}", std::process::id()));
-        std::fs::write(&todo_path, todo).map_err(|error| VcsError::Git(error.to_string()))?;
-        // `GIT_SEQUENCE_EDITOR` runs through sh; single quotes keep an odd
-        // .git path one argument. A quote inside the path cannot be escaped
-        // portably, so refuse rather than mis-execute.
-        let quoted = todo_path.to_string_lossy();
-        if quoted.contains('\'') {
-            let _ = std::fs::remove_file(&todo_path);
-            return Err(VcsError::Git(
-                "repository path contains a quote; interactive rebase unavailable".to_string(),
-            ));
-        }
-        let editor = format!("cp '{quoted}'");
-        let result = self.git_checked_with_env(
-            ["rebase", "--interactive", onto.as_str()],
-            &[("GIT_SEQUENCE_EDITOR", editor.as_str())],
-        );
-        let _ = std::fs::remove_file(&todo_path);
-        result.map(|_| ())
     }
 }
