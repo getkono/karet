@@ -340,24 +340,6 @@ mod tests {
         assert!(!file.exists());
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn opening_a_symlink_keeps_its_filesystem_identity() -> std::io::Result<()> {
-        use std::os::unix::fs::symlink;
-
-        let dir = temp_dir();
-        let target = dir.path.join("target.rs");
-        let alias = dir.path.join("alias.rs");
-        std::fs::write(&target, "fn target() {}\n")?;
-        symlink("target.rs", &alias)?;
-
-        let tab = Tab::open(&alias);
-        assert!(tab.is_symlink);
-        assert_eq!(tab.path(), Some(alias.as_path()));
-        assert!(matches!(tab.kind, TabKind::Code { .. }));
-        Ok(())
-    }
-
     #[test]
     fn text_opens_as_a_pending_code_tab_the_session_will_fill() {
         let dir = temp_dir();

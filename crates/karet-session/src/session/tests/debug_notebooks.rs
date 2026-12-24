@@ -299,7 +299,7 @@
         let both = next_matching(&mut events, |id, event| {
             match event {
                 Event::Notification { message, .. } => kernel = Some(message),
-                Event::DocumentConverted { path, markdown } => {
+                Event::DocumentConverted { path, markdown, .. } => {
                     converted = Some((id, path, markdown.is_err()));
                 },
                 _ => {},

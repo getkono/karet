@@ -354,8 +354,10 @@ impl App {
         // superseded request is dropped before the tab changes underneath it.
         let replaced = self.tabs[self.active].view;
         self.cancel_loading_for_views(&std::collections::HashSet::from([replaced]));
+        let is_symlink = self.look_up_symlink(&change.path);
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.title = title;
+            tab.is_symlink = is_symlink;
             tab.kind = TabKind::Diff {
                 path: change.path.clone(),
                 section,

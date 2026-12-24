@@ -478,6 +478,7 @@ fn rerender(ctx: &KernelTask, notebook: &Notebook) {
         Event::DocumentConverted {
             path: ctx.path.clone(),
             markdown: Ok(karet_notebook::to_markdown(notebook)),
+            len: std::fs::metadata(&ctx.path).map_or(0, |metadata| metadata.len()),
         },
     );
 }

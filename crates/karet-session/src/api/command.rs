@@ -1118,6 +1118,23 @@ pub enum WorkspaceCommand {
         /// How many bytes to read; the backend may return fewer.
         len: u64,
     },
+    /// Read a byte range of an image a document's preview embeds, answered by
+    /// [`Event::FileBytes`].
+    ///
+    /// Unlike [`Self::ReadFileBytes`], what is named here was chosen by the
+    /// document's author rather than by the user, so the backend answers only for
+    /// a file inside the workspace, following every link on the way to it, and no
+    /// larger than [`karet_filetype::SIZE_GUARD`]. It judges both itself: only
+    /// the machine holding the files knows where a link leads.
+    ReadPreviewImage {
+        /// The image to read.
+        path: PathBuf,
+        /// The byte offset to start at.
+        offset: u64,
+        /// How many bytes to read; the backend may return fewer, and 0 asks only
+        /// whether the file is still the one read before.
+        len: u64,
+    },
     /// List the workspace's files for quick-open, answered by
     /// [`Event::FilesListed`].
     ///

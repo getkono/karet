@@ -113,6 +113,11 @@ pub(super) fn local_head(path: &Path) -> (Vec<u8>, u64) {
     (head, metadata.len())
 }
 
+/// Whether `path` is itself a symbolic link on this machine's disk.
+fn local_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+}
+
 /// A file being fetched a chunk at a time.
 pub(super) struct PendingBytes {
     /// The file being read.
@@ -139,6 +144,7 @@ impl App {
         let (head, len) = local_head(path);
         let mut tab = open::reserve(path, karet_filetype::classify(path, &head, len), len);
         tab.size_unchecked = false; // settled by the stat above
+        tab.is_symlink = local_symlink(path);
         tab
     }
 
@@ -155,7 +161,40 @@ impl App {
             len,
         );
         tab.size_unchecked = false;
+        tab.is_symlink = local_symlink(path);
         tab
+    }
+
+    /// Find out whether `tab`'s file is a symlink, where no open does: a diff, or
+    /// a document the backend already holds.
+    ///
+    /// Beside the workspace the disk says so at once. A remote workspace is asked
+    /// to classify the path, and the answer marks the tab once it arrives. It is
+    /// deliberately not tracked as pending: the tab waits on nothing else it says.
+    pub(super) fn identify_tab(&mut self, tab: &mut crate::tab::Tab) {
+        if let Some(path) = tab.path() {
+            tab.is_symlink = self.look_up_symlink(path);
+        }
+    }
+
+    /// Whether the workspace file `path` is a symlink, as far as is known at once:
+    /// a remote workspace is asked, and `false` stands until its answer marks the
+    /// tabs on the path.
+    pub(super) fn look_up_symlink(&mut self, path: &Path) -> bool {
+        let path = self.root.join(path);
+        if self.workspace_remote {
+            self.ask_symlink(path);
+            return false;
+        }
+        local_symlink(&path)
+    }
+
+    /// Ask a remote workspace whether `path` is a symlink.
+    fn ask_symlink(&mut self, path: PathBuf) {
+        self.send_command(WorkspaceCommand::ClassifyPath {
+            path,
+            ignore_size: true,
+        });
     }
 
     /// Fetch the content of a tab reserved for raw bytes.
@@ -224,6 +263,23 @@ impl App {
                 self.request_content(&path);
             }
         }
+        // An answer naming the old path marks no tab any more, so a remote
+        // workspace is asked about the new one.
+        if !self.workspace_remote {
+            return;
+        }
+        let mut moved: Vec<PathBuf> = self
+            .all_tabs()
+            .filter_map(|tab| tab.path())
+            .filter(|path| crate::paths::path_under(to, path))
+            .filter(|path| self.classification_in_flight(path).is_none())
+            .map(Path::to_path_buf)
+            .collect();
+        moved.sort();
+        moved.dedup();
+        for path in moved {
+            self.ask_symlink(path);
+        }
     }
 
     /// Forget the guarded classifications in flight for `path`, for "open
@@ -269,6 +325,18 @@ impl App {
         path: &Path,
         result: Result<PathClass, String>,
     ) {
+        // True of the path whichever request asked, and whatever else the tabs on
+        // it still wait for. This machine's disk answers for a local workspace.
+        if self.workspace_remote
+            && let Ok(class) = &result
+        {
+            let root = self.root.clone();
+            self.for_each_tab(|tab| {
+                if tab.path().is_some_and(|open| root.join(open) == path) {
+                    tab.is_symlink = class.is_symlink;
+                }
+            });
+        }
         let Some(expected) = self.pending_classify.remove(&id) else {
             return; // an answer to a request this shell has forgotten
         };
@@ -387,6 +455,7 @@ impl App {
         let mut placeholder = open::reserve(path, FileKind::TooLarge { len }, len);
         placeholder.view = tab.view;
         placeholder.is_preview = tab.is_preview;
+        placeholder.is_symlink = tab.is_symlink;
         *tab = placeholder;
         false
     }
@@ -488,6 +557,33 @@ impl App {
         });
     }
 
+    /// Ask the backend for what the previews just drawn need of their images. A
+    /// workspace on this machine's disk is read directly, so nothing is ever asked.
+    ///
+    /// Like a listing ([`send_listing`](Self::send_listing)), a send that fails is
+    /// not reported: a preview is drawn again and again, and the backend's closing
+    /// is reported once.
+    pub(super) fn request_preview_images(&self) {
+        #[cfg(feature = "images")]
+        {
+            let Some(backend) = &self.backend else {
+                return; // the reads wait for one to be attached
+            };
+            while let Some(read) = self.preview_images.next_read() {
+                let id = backend.next_id();
+                let command = WorkspaceCommand::ReadPreviewImage {
+                    path: read.path.clone(),
+                    offset: read.offset,
+                    len: read.len,
+                };
+                match backend.send(id, command.into()) {
+                    Ok(()) => self.preview_images.read_sent(id, read),
+                    Err(_) => self.preview_images.read_failed(&read),
+                }
+            }
+        }
+    }
+
     /// Accumulate a chunk, and build the tab once the file is complete.
     pub(super) fn on_file_bytes(
         &mut self,
@@ -495,6 +591,11 @@ impl App {
         path: &Path,
         result: Result<karet_session::api::FileChunk, String>,
     ) {
+        #[cfg(feature = "images")]
+        if self.preview_images.awaits_read(id) {
+            self.preview_images.accept_read(id, result);
+            return;
+        }
         let Some(mut pending) = self.pending_bytes.remove(&id) else {
             return;
         };
@@ -560,6 +661,7 @@ impl App {
             let mut tab = make();
             tab.view = existing.view;
             tab.is_preview = existing.is_preview;
+            tab.is_symlink = existing.is_symlink;
             *existing = tab;
         }
     }

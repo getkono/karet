@@ -63,6 +63,20 @@ pub(crate) enum FsJob {
         /// How much to read, capped at [`MAX_CHUNK`].
         len: u64,
     },
+    /// Read a byte range of an image a preview embeds, if the workspace holds it,
+    /// and answer with [`Event::FileBytes`].
+    ReadPreviewImage {
+        /// Correlates the answering event.
+        id: RequestId,
+        /// The workspace roots the image must be inside one of.
+        roots: Vec<PathBuf>,
+        /// The image to read.
+        path: PathBuf,
+        /// Where to start.
+        offset: u64,
+        /// How much to read, capped at [`MAX_CHUNK`].
+        len: u64,
+    },
     /// Walk the workspace and answer with [`Event::FilesListed`].
     ListFiles {
         /// Correlates the answering event.
@@ -133,6 +147,16 @@ fn answer(job: FsJob) -> (RequestId, Event) {
             let result = read_chunk(&path, offset, len);
             (id, Event::FileBytes { path, result })
         },
+        FsJob::ReadPreviewImage {
+            id,
+            roots,
+            path,
+            offset,
+            len,
+        } => {
+            let result = read_preview_image(&roots, &path, offset, len);
+            (id, Event::FileBytes { path, result })
+        },
         FsJob::ListFiles { id, root, limit } => {
             let (files, truncated) = listing::workspace_files(&root, limit);
             (id, Event::FilesListed { files, truncated })
@@ -155,27 +179,34 @@ fn answer(job: FsJob) -> (RequestId, Event) {
 
 /// Classify `path` from its leading bytes and length.
 fn classify(path: &Path, ignore_size: bool) -> Result<PathClass, String> {
-    let len = regular_file_len(path)?;
+    let len = regular_file(path)?.len();
     let head = read_head(path)?;
     let kind = if ignore_size {
         karet_filetype::classify_ignoring_size(path, &head)
     } else {
         karet_filetype::classify(path, &head, len)
     };
-    Ok(PathClass { kind, len, head })
+    let is_symlink =
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink());
+    Ok(PathClass {
+        kind,
+        len,
+        head,
+        is_symlink,
+    })
 }
 
-/// The length of `path`, refusing anything but a regular file (through links).
+/// The metadata of `path`, refusing anything but a regular file (through links).
 ///
 /// Opening a FIFO blocks until a writer appears, and a device can stream for
 /// ever; either would hold the one serial worker, stalling every listing, walk
 /// and mutation queued behind it. Neither has bytes a view could show.
-fn regular_file_len(path: &Path) -> Result<u64, String> {
+fn regular_file(path: &Path) -> Result<std::fs::Metadata, String> {
     let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if !metadata.is_file() {
         return Err(format!("{} is not a regular file", path.display()));
     }
-    Ok(metadata.len())
+    Ok(metadata)
 }
 
 /// Read at most [`HEAD_BYTES`] from the start of `path`.
@@ -199,7 +230,7 @@ fn read_chunk(path: &Path, offset: u64, len: u64) -> Result<FileChunk, String> {
     use std::io::Read;
     use std::io::Seek;
 
-    let total_len = regular_file_len(path)?;
+    let metadata = regular_file(path)?;
     let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     // Seeking past the end is legal and yields no bytes, which reads as a final
     // chunk — the right answer for a client that asked one range too many.
@@ -212,6 +243,44 @@ fn read_chunk(path: &Path, offset: u64, len: u64) -> Result<FileChunk, String> {
     Ok(FileChunk {
         offset,
         bytes,
-        total_len,
+        total_len: metadata.len(),
+        modified_nanos: modified_nanos(&metadata),
     })
+}
+
+/// When a file was last modified, in nanoseconds since the Unix epoch; `None`
+/// where the filesystem does not say, or says a time outside that range.
+fn modified_nanos(metadata: &std::fs::Metadata) -> Option<u64> {
+    let since_epoch = metadata
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    u64::try_from(since_epoch.as_nanos()).ok()
+}
+
+/// [`read_chunk`] for an image a document's preview embeds, refused unless it is
+/// a file inside one of `roots` and within the size guard.
+///
+/// Whoever wrote the document chose `path`, so containment is judged with every
+/// link followed, and the file read is the one that was judged: a link out of the
+/// workspace names a file outside it, however it is spelled.
+fn read_preview_image(
+    roots: &[PathBuf],
+    path: &Path,
+    offset: u64,
+    len: u64,
+) -> Result<FileChunk, String> {
+    let resolved = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
+    let contained = roots
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .any(|root| resolved.starts_with(root));
+    if !contained {
+        return Err(format!("{} is outside the workspace", path.display()));
+    }
+    if regular_file(&resolved)?.len() > karet_filetype::SIZE_GUARD {
+        return Err(format!("{} is too large to preview", path.display()));
+    }
+    read_chunk(&resolved, offset, len)
 }

@@ -132,6 +132,35 @@ async fn reading_bytes_answers_with_a_chunk() -> TestResult {
     Ok(())
 }
 
+/// The session holds an embedded image to its own root; the client names none.
+#[tokio::test]
+async fn an_embedded_image_is_read_only_from_inside_the_session_root() -> TestResult {
+    let (dir, backend, mut events) =
+        workspace(&[("logo.png", b"pixels")]).ok_or("a scratch workspace")?;
+    let outside = tempfile::NamedTempFile::new()?;
+
+    for (path, readable) in [
+        (dir.path().join("logo.png"), true),
+        (outside.path().to_path_buf(), false),
+    ] {
+        let event = answer(
+            &backend,
+            &mut events,
+            WorkspaceCommand::ReadPreviewImage {
+                path: path.clone(),
+                offset: 0,
+                len: 64,
+            },
+        )
+        .await;
+        let Some(Event::FileBytes { result, .. }) = event else {
+            return Err(format!("expected FileBytes, got {event:?}").into());
+        };
+        assert_eq!(result.is_ok(), readable, "{}: {result:?}", path.display());
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn listing_files_walks_the_session_root_without_being_told_it() -> TestResult {
     let (_dir, backend, mut events) =

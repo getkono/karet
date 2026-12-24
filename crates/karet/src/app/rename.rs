@@ -349,6 +349,7 @@ impl App {
                 if !matches!(tab.kind, TabKind::Code { .. }) {
                     tab = Tab::open_as_text(path);
                 }
+                self.identify_tab(&mut tab);
                 // The backend already holds this document as text, so the size
                 // guard has nothing to settle: a remote reservation waiting on
                 // a classification would register no reference before the

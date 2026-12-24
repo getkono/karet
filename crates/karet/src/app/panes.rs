@@ -271,6 +271,7 @@ impl App {
                     // unsettled too, so registering it waits for the verdict
                     // rather than opening a document the guard may refuse.
                     size_unchecked: t.size_unchecked,
+                    is_symlink: t.is_symlink,
                     ..Tab::new(
                         t.title.clone(),
                         TabKind::Code {

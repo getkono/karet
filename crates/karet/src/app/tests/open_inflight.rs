@@ -72,6 +72,7 @@ fn classify(app: &mut App, id: RequestId, path: &Path, kind: FileKind, len: u64)
                 kind,
                 len,
                 head: Vec::new(),
+                is_symlink: false,
             }),
         },
     );
