@@ -7,6 +7,7 @@ use karet_editor::Motion;
 use karet_editor::editing;
 use karet_session::DebugCommand;
 use karet_session::DocumentCommand;
+use karet_session::Indentation;
 use karet_session::LocationKind;
 use karet_session::NotebookCommand;
 use karet_session::RangeSpec;
@@ -380,6 +381,12 @@ impl App {
             },
             Command::Indent => self.indent_or_toggle_focus(),
             Command::Outdent => self.reindent(true),
+            Command::SelectIndentation => self.open_indentation_picker(),
+            Command::DetectIndentation => self.set_indentation(None),
+            Command::IndentWithTabs => self.set_indentation(Some(Indentation::Tabs)),
+            Command::IndentWithSpaces(size) => {
+                self.set_indentation(Some(Indentation::Spaces(u16::from(size))));
+            },
             Command::DeleteBackward => {
                 if !self.backspace_auto_paired() {
                     self.submit_edit_with_cause(EditCause::Delete, editing::backspace);

@@ -127,6 +127,72 @@ pub(crate) fn file_unit(text: &str, literal: impl Fn(usize) -> bool) -> Option<&
     }
 }
 
+/// How much of a text [`detect_indent_unit`] reads: enough to settle the step of
+/// any real source file without a huge one holding up its open.
+const DETECT_MAX_BYTES: usize = 1024 * 1024;
+
+/// The indentation one nesting level of `text` is written with: a tab, or one to
+/// eight spaces. `None` when no line steps in from the one before it, so there is
+/// nothing to go by.
+///
+/// The commonest step wins, the narrower one on a tie. Needs no grammar: block
+/// comments and triple-quoted strings are recognised by their delimiters and
+/// skipped, so neither the ` * ` of a doc comment nor a script embedded in a
+/// TOML string counts. Only the first mebibyte is read.
+#[must_use]
+pub fn detect_indent_unit(text: &str) -> Option<&'static str> {
+    let text = &text[..text.floor_char_boundary(DETECT_MAX_BYTES)];
+    let spans = literal_spans(text);
+    file_unit(text, |at| {
+        spans
+            .partition_point(|&(start, _)| start < at)
+            .checked_sub(1)
+            .and_then(|index| spans.get(index))
+            .is_some_and(|&(_, end)| at < end)
+    })
+}
+
+/// The byte ranges of `text`'s block comments that open a line and of its
+/// triple-quoted strings, in order. A `/*` further along a line is more often a
+/// glob than a comment, so it opens nothing; neither does a delimiter that is
+/// never closed.
+fn literal_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut open: Option<(usize, &str)> = None;
+    let mut offset = 0;
+    for line in text.split('\n') {
+        let mut at = 0;
+        while let Some(rest) = line.get(at..) {
+            if let Some((start, closer)) = open {
+                let Some(found) = rest.find(closer) else {
+                    break;
+                };
+                at += found + closer.len();
+                spans.push((start, offset + at));
+                open = None;
+                continue;
+            }
+            let indent = leading(line).len();
+            if at == 0 && line[indent..].starts_with("/*") {
+                open = Some((offset + indent, "*/"));
+                at = indent + 2;
+                continue;
+            }
+            let quote = ["\"\"\"", "'''"]
+                .into_iter()
+                .filter_map(|quote| rest.find(quote).map(|found| (found, quote)))
+                .min();
+            let Some((found, quote)) = quote else {
+                break;
+            };
+            open = Some((offset + at + found, quote));
+            at += found + quote.len();
+        }
+        offset += line.len() + 1;
+    }
+    spans
+}
+
 /// Computes the indentation a new line takes from the grammars' indent queries
 /// (see [`karet_treesitter::indents_query`]), across every layer of a
 /// [`LayeredTree`] — a Rust block inside a markdown code fence indents as Rust.
@@ -228,6 +294,47 @@ mod tests {
         // A file whose only steps are inside comments shows no step at all.
         let text = "/**\n * a\n */\nf\n";
         assert_eq!(file_unit(text, |at| at < 12), None);
+    }
+
+    #[test]
+    fn detect_indent_unit_reads_the_files_own_step() {
+        assert_eq!(
+            detect_indent_unit("a = [\n    1,\n    2,\n]\n"),
+            Some("    ")
+        );
+        assert_eq!(detect_indent_unit("all:\n\tcc x.c\n"), Some("\t"));
+        assert_eq!(detect_indent_unit("{\n \"a\": 1\n}\n"), Some(" "));
+        assert_eq!(detect_indent_unit("[package]\nname = 1\n"), None);
+        assert_eq!(detect_indent_unit(""), None);
+    }
+
+    #[test]
+    fn detect_indent_unit_skips_comments_and_triple_quoted_strings() {
+        // Three one-space doc-comment steps against one four-space code step.
+        let docs = "/**\n * a\n */\n/**\n * b\n */\n/**\n * c\n */\nf {\n    g\n}\n";
+        assert_eq!(detect_indent_unit(docs), Some("    "));
+        for quote in ["\"\"\"", "'''"] {
+            let script =
+                format!("run = {quote}\nif x\n  y\nif x\n  y\n{quote}\na = [\n    1,\n]\n");
+            assert_eq!(detect_indent_unit(&script), Some("    "), "{quote}");
+        }
+        // A string closed on its own line hides nothing after it.
+        assert_eq!(detect_indent_unit("a = '''x'''\nb\n  c\n"), Some("  "));
+    }
+
+    #[test]
+    fn detect_indent_unit_does_not_take_a_glob_or_a_stray_quote_for_a_literal() {
+        let globs = "members = [\"crates/*\"]\nx = [\n    1,\n]\ny = \"*/\"\n";
+        assert_eq!(detect_indent_unit(globs), Some("    "));
+        assert_eq!(detect_indent_unit("# '''\na\n  b\n"), Some("  "));
+    }
+
+    #[test]
+    fn detect_indent_unit_stops_at_its_bound_on_a_character_boundary() {
+        // The bound falls inside the two-byte character, and the only step
+        // comes after it.
+        let text = format!("{}\u{e9}\na\n  b\n", "x".repeat(DETECT_MAX_BYTES - 1));
+        assert_eq!(detect_indent_unit(&text), None);
     }
 
     /// No byte is inside a string or comment.

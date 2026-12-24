@@ -37,9 +37,9 @@ pub(super) fn draw_status(
     // soon as the label could appear twice or the strip was truncated.
     //
     // Segment order, left to right: the workspace's error and warning counts,
-    // cursor position (code tabs only), encoding and EOL, today's coding total,
-    // the debug session, the language, its spelling language, the work its
-    // language server reports, and the language-server badge.
+    // cursor position and indentation (code tabs only), encoding and EOL, today's
+    // coding total, the debug session, the language, its spelling language, the
+    // work its language server reports, and the language-server badge.
     let mut segments: Vec<String> = Vec::new();
     // Each clickable segment: its index, its colour, and the command it runs.
     let mut actions: Vec<(usize, Style, Command)> = Vec::new();
@@ -71,6 +71,10 @@ pub(super) fn draw_status(
     ) = active_tab
     {
         segments.push(cursor_status_label(tab));
+        if let Some(indentation) = app.indentation_label() {
+            actions.push((segments.len(), bar, Command::SelectIndentation));
+            segments.push(indentation);
+        }
         if let Some(encoding) = tab.encoding_label() {
             segments.push(encoding);
         }

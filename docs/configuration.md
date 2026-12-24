@@ -46,8 +46,8 @@ Keys use the VS Code / Zed camelCase style. Defaults shown.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `tabSize` | number | `4` | Columns per indent level. |
-| `insertSpaces` | bool | `true` | Insert spaces instead of a hard tab. |
+| `tabSize` | number | `4` | Columns per indent level, for a file that shows no indentation of its own and has none from `.editorconfig` (see [Indentation](editing-behavior.md#indentation)). Left unset, TOML takes `2`. |
+| `insertSpaces` | bool | `true` | Insert spaces instead of a hard tab, where `tabSize` applies. |
 | `lineNumbers` | `"on"`\|`"off"`\|`"relative"` | `"on"` | Line-number gutter mode; `"relative"` counts buffer lines from the caret, whose line shows its own number; `"off"` drops the numbers but keeps a 2-cell gutter for the git, diagnostic and fold markers. |
 | `cursorLine` | bool | `true` | Highlight the caret's line (its number stays emphasized either way). |
 | `graphicalCursor` | bool\|null | `null` | Draw a graphical caret when supported; `true` reports a visible error if incompatible. |
@@ -459,7 +459,7 @@ an external prerequisite.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `format` | bool | `true` | Format TOML with the built-in taplo formatter (honouring the workspace's `.taplo.toml`) whenever no language server formatted the file — it never advertised `textDocument/formatting`, it was not reachable, or the request failed. With the `taplo` LSP installed and answering, its formatter wins. When karet gives up on a formatter it did reach (the deadline below, a server retired by a live `lsp.*` reload, or a buffer that moved on), the file is written as it stands rather than formatted twice by different rules. |
+| `format` | bool | `true` | Format TOML with the built-in taplo formatter (honouring the workspace's `.taplo.toml`, and otherwise keeping the document's own indentation, which only an explicit `indent_string` there overrides) whenever no language server formatted the file — it never advertised `textDocument/formatting`, it was not reachable, or the request failed. With the `taplo` LSP installed and answering, its formatter wins. When karet gives up on a formatter it did reach (the deadline below, a server retired by a live `lsp.*` reload, or a buffer that moved on), the file is written as it stands rather than formatted twice by different rules. |
 
 ### `debug`
 

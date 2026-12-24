@@ -17,6 +17,7 @@ use karet_editor::editing;
 use karet_editor::resolve_folds;
 use karet_session::DocumentCommand;
 use karet_session::DocumentId;
+use karet_session::DocumentSettings;
 use karet_session::FormatRequest;
 use karet_session::FormatScope;
 use karet_session::LspCommand;
@@ -50,8 +51,9 @@ pub(crate) enum ClickSurface {
 }
 
 impl App {
-    /// The display width of hard tabs in `tab`, after per-document EditorConfig and
-    /// language settings have been resolved.
+    /// The display width of hard tabs in `tab`, as resolved for its document: the
+    /// indentation detected or chosen for it, then EditorConfig, then language
+    /// settings, then the format's default.
     pub(crate) fn tab_width_for(&self, tab: &Tab) -> u16 {
         let fallback = u16::from(
             self.settings
@@ -65,27 +67,24 @@ impl App {
             .max(1)
     }
 
-    /// The concrete indentation string for the active document. EditorConfig may
-    /// combine hard tabs and spaces when an indent is not divisible by tab width.
+    /// The text of one indentation level in the active document: the unit the
+    /// backend resolved, or the language settings' until it has answered.
     pub(super) fn active_indentation(&self) -> String {
-        let tab = self.tabs.get(self.active);
-        let resolved = tab.map(|tab| self.settings.editor.for_language(tab.config_file_type()));
-        let fallback_size = resolved.map_or(4, |settings| u16::from(settings.tab_size()));
-        let fallback_spaces = resolved.is_none_or(|settings| settings.insert_spaces());
-        let document = tab
-            .and_then(App::tab_doc)
-            .and_then(|doc| self.docs.settings.get(&doc).copied());
-        let size = usize::from(document.map_or(fallback_size, |settings| settings.indent_size));
-        let insert_spaces = document.map_or(fallback_spaces, |settings| settings.insert_spaces);
-        if insert_spaces {
-            return " ".repeat(size);
+        if let Some(settings) = self.active_document_settings() {
+            return settings.indent_unit();
         }
-        let tab_width = tab.map_or(1, |tab| self.tab_width_for(tab)) as usize;
-        format!(
-            "{}{}",
-            "\t".repeat(size / tab_width),
-            " ".repeat(size % tab_width)
-        )
+        let Some(tab) = self.tabs.get(self.active) else {
+            return DocumentSettings::default().indent_unit();
+        };
+        let language = self.settings.editor.for_language(tab.config_file_type());
+        let size = u16::from(language.tab_size());
+        DocumentSettings {
+            insert_spaces: language.insert_spaces(),
+            indent_size: size,
+            tab_width: size,
+            ..DocumentSettings::default()
+        }
+        .indent_unit()
     }
 
     /// Scroll the active tab by `delta` lines/rows (clamped to its content).

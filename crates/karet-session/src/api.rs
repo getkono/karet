@@ -86,7 +86,8 @@ pub use vcs::*;
 pub use workspace::*;
 
 /// Per-document editing and serialization behavior after application settings and
-/// matching EditorConfig files have been resolved.
+/// matching EditorConfig files have been resolved, and the indentation the file
+/// already has (or the user chose for it) laid over them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DocumentSettings {
     /// Whether indentation commands insert spaces (`true`) or hard tabs (`false`).
@@ -119,6 +120,79 @@ impl Default for DocumentSettings {
             encoding: None,
             spelling_language: None,
         }
+    }
+}
+
+impl DocumentSettings {
+    /// How one indentation level is written.
+    #[must_use]
+    pub fn indentation(self) -> Indentation {
+        if self.insert_spaces {
+            Indentation::Spaces(self.indent_size)
+        } else {
+            Indentation::Tabs
+        }
+    }
+
+    /// The text of one indentation level. An EditorConfig `indent_size` that is
+    /// not a multiple of its `tab_width` combines hard tabs with spaces.
+    #[must_use]
+    pub fn indent_unit(self) -> String {
+        let size = usize::from(self.indent_size);
+        if self.insert_spaces {
+            return " ".repeat(size);
+        }
+        let tab_width = usize::from(self.tab_width.max(1));
+        let (tabs, spaces) = (size / tab_width, size % tab_width);
+        format!("{}{}", "\t".repeat(tabs), " ".repeat(spaces))
+    }
+
+    /// These settings with every level written as `indentation`.
+    ///
+    /// Spaces move the tab stop along where the two were the same width, so a
+    /// guide is drawn per level; a tab stop set apart stays. A tab keeps the
+    /// configured stop, since a tab says nothing about how wide it is.
+    #[must_use]
+    pub(crate) fn with_indentation(mut self, indentation: Indentation) -> Self {
+        match indentation {
+            Indentation::Tabs => {
+                self.insert_spaces = false;
+                self.indent_size = self.tab_width;
+            },
+            Indentation::Spaces(size) => {
+                let size = size.clamp(1, Indentation::MAX_SPACES);
+                if self.tab_width == self.indent_size {
+                    self.tab_width = size;
+                }
+                self.insert_spaces = true;
+                self.indent_size = size;
+            },
+        }
+        self
+    }
+}
+
+/// How one indentation level of a document is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Indentation {
+    /// One hard tab.
+    Tabs,
+    /// This many spaces.
+    Spaces(u16),
+}
+
+impl Indentation {
+    /// The widest level [`DocumentCommand::SetIndentation`] accepts; a wider one
+    /// is narrowed to it, and zero widened to one.
+    pub const MAX_SPACES: u16 = 16;
+
+    /// The indentation `text` is written with, or `None` when it shows none.
+    pub(crate) fn detect(text: &str) -> Option<Self> {
+        karet_syntax::detect_indent_unit(text).map(|unit| match unit {
+            "\t" => Self::Tabs,
+            // At most eight spaces, so the conversion cannot fail.
+            spaces => Self::Spaces(u16::try_from(spaces.len()).unwrap_or(Self::MAX_SPACES)),
+        })
     }
 }
 

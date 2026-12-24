@@ -111,6 +111,7 @@ use crate::api::DocumentId;
 use crate::api::DocumentLineEnding;
 use crate::api::DocumentSettings;
 use crate::api::Event;
+use crate::api::Indentation;
 #[cfg(test)]
 use crate::api::RangeSpec;
 use crate::api::RequestId;
@@ -286,7 +287,12 @@ struct Document {
     format: DocFormat,
     /// The path was absent on open, so its first save must use atomic no-clobber.
     must_create: bool,
-    /// Per-path behavior after application settings and EditorConfig resolution.
+    /// The indentation detected when the document opened, or the one chosen for
+    /// it since ([`DocumentCommand::SetIndentation`]). Laid over whatever
+    /// EditorConfig and the settings resolve to; `None` leaves it to them.
+    indentation: Option<Indentation>,
+    /// Per-path behavior after application settings and EditorConfig
+    /// resolution, with `indentation` applied.
     settings: DocumentSettings,
     /// What the syntax worker last derived, translated across any edits
     /// applied since.
@@ -524,6 +530,9 @@ impl Session {
             DocumentCommand::Close { doc } => self.close(id, doc),
             DocumentCommand::ApplyChange { doc, change, cause } => {
                 self.apply(id, doc, &change, cause);
+            },
+            DocumentCommand::SetIndentation { doc, indentation } => {
+                self.set_indentation(id, doc, indentation);
             },
             DocumentCommand::Undo { doc } => self.undo_redo(id, doc, true),
             DocumentCommand::Redo { doc } => self.undo_redo(id, doc, false),

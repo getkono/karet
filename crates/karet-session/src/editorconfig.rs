@@ -27,7 +27,15 @@ pub(crate) fn resolve(
     file_type: Option<FileType>,
     settings: &Settings,
 ) -> Result<DocumentSettings, ec4rs::Error> {
-    let mut resolved = defaults(file_type, settings);
+    resolve_over(path, defaults(file_type, settings), settings)
+}
+
+/// Overlay every `.editorconfig` that matches `path` on `resolved`.
+pub(crate) fn resolve_over(
+    path: &Path,
+    mut resolved: DocumentSettings,
+    settings: &Settings,
+) -> Result<DocumentSettings, ec4rs::Error> {
     let mut properties = ec4rs::properties_of(path)?;
     properties.use_fallbacks();
 

@@ -279,6 +279,7 @@ pub struct DiffTarget {
 
 mod aicommit;
 mod goto_line;
+mod indentation;
 mod symbols;
 mod theme_choice;
 

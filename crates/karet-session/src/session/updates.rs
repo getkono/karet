@@ -886,52 +886,6 @@ impl Session {
             },
         );
     }
-
-    /// Re-resolve per-path behavior after an application or EditorConfig change.
-    pub(super) fn refresh_document_settings(&mut self, docs: &[DocumentId]) {
-        let settings = self.config.settings().clone();
-        let inputs: Vec<(DocumentId, PathBuf, karet_filetype::FileType)> = docs
-            .iter()
-            .filter_map(|doc_id| {
-                self.store
-                    .docs
-                    .get(doc_id)
-                    .map(|doc| (*doc_id, doc.path.clone(), doc.file_type))
-            })
-            .collect();
-        for (doc_id, path, file_type) in inputs {
-            let (resolved, error) = resolve_document_settings(&path, Some(file_type), &settings);
-            let changed = self.store.docs.get_mut(&doc_id).is_some_and(|doc| {
-                if doc.settings == resolved {
-                    return false;
-                }
-                doc.settings = resolved;
-                apply_serialization_settings(&mut doc.buffer, resolved);
-                true
-            });
-            if let Some(message) = error {
-                self.emit(
-                    None,
-                    Event::Notification {
-                        severity: Severity::Warning,
-                        kind: NotificationKind::Io,
-                        message,
-                    },
-                );
-            }
-            if changed {
-                self.emit(
-                    None,
-                    Event::DocumentSettingsChanged {
-                        doc: doc_id,
-                        settings: resolved,
-                    },
-                );
-                self.publish(doc_id, None);
-                self.schedule_spell(doc_id);
-            }
-        }
-    }
 }
 
 #[cfg(not(feature = "mdlint"))]
