@@ -8,7 +8,9 @@
 [tools]
 hk = "latest"                  # git hooks manager (reads hk.pkl)
 pkl = "latest"                 # config language hk.pkl is written in
-"cargo:cargo-llvm-cov" = "latest"  # code coverage
+# code coverage; vibe-check runs this version too, and its `rust.coverage` needs
+# one whose `report` accepts `--workspace` (0.8.7 does not)
+"cargo:cargo-llvm-cov" = "0.9.4"
 "cargo:convco" = "latest"          # conventional-commit validation (commit-msg hook + CI)
 "cargo:tokei" = "12.1.2"           # per-file source line enforcement (issue #81)
 "cargo:cargo-mutants" = "latest"   # opt-in mutation testing (see `mise run mutants`)

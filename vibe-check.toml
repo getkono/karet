@@ -13,10 +13,11 @@ features = "all"
 docs = false          # rustdoc is not a gate
 deny = false          # no deny.toml
 advisories = false    # advisories are not a gate
-# Every workspace crate at its own rust-version, libraries and binaries only.
-# `repo.freshness.msrv` below covers the published crates' tests and a fresh
-# resolution, but not the unpublished crates, such as the app.
-msrv = "locked"
+# Off, because it builds with `features` above: karet-session declares 1.92, but
+# its optional `aicommit` feature needs 1.94 (#862). `repo.command.msrv-workspace`
+# runs the same check with default features, and `repo.freshness.msrv` the msrv
+# task.
+msrv = false
 semver = false        # semver is not a gate here
 powerset = false      # feature-subsets tests hand-picked subsets instead
 coverage = 0          # coverage: a report with no threshold
@@ -59,6 +60,13 @@ group = "cargo"
 [[repo.command]]
 name = "feature-subsets"
 command = ["mise", "run", "--skip-tools", "feature-subsets"]
+group = "cargo"
+
+# Every workspace crate, published or not, builds at its own rust-version. The
+# msrv task below covers only the published ones, so not the app.
+[[repo.command]]
+name = "msrv-workspace"
+command = ["mise", "x", "github:taiki-e/cargo-hack@0.6.48", "--", "cargo", "hack", "check", "--rust-version", "--workspace", "--locked"]
 group = "cargo"
 
 # A freshness check, not a command: the task rewrites Cargo.lock while it runs
