@@ -149,8 +149,23 @@ since the find bar and Ctrl+Shift+L already cover a selection's matches.
 
 ## Indentation
 
-The indent unit is the document's resolved indentation: EditorConfig, then the
-language's `tabSize` / `insertSpaces` settings.
+The indent unit is the document's resolved indentation, the first of these that
+says:
+
+1. The file itself, read when it opens: the commonest step one line takes in from
+   the line above, a tab or one to eight spaces. Block comments and triple-quoted
+   strings do not count. A tab says nothing about its width, so the configured
+   one stands.
+2. EditorConfig.
+3. The language's `tabSize` / `insertSpaces` settings.
+4. The format's default: two spaces for TOML, four for everything else.
+
+The status bar shows the result beside the caret's position, as `Spaces: 4` or
+`Tab Size: 4`. Clicking it, or **Select Indentation…** in the command palette,
+switches it for the open document, and **Detect Indentation from Content** reads
+the text again. A switch rewrites nothing that is already there; it decides what
+is typed from then on and what a formatter is asked for. It lasts until the
+document closes.
 
 | Input | Behaviour | Status |
 |---|---|---|

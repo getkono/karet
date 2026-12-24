@@ -1,8 +1,38 @@
 //! [`Command::hint_verb`]: the terse verb the status bar advertises for a
-//! command. Split out of `command.rs` to keep that file under the workspace
-//! code-line ceiling — a pure relocation, no behaviour change.
+//! command, and the titles of the commands that carry a number. Split out of
+//! `command.rs` to keep that file under the workspace code-line ceiling — a pure
+//! relocation, no behaviour change.
 
 use super::*;
+
+/// The title of [`Command::FoldLevel`] at `level`.
+pub(super) fn fold_level_label(level: u8) -> &'static str {
+    match level {
+        1 => "Fold: Fold Level 1",
+        2 => "Fold: Fold Level 2",
+        3 => "Fold: Fold Level 3",
+        4 => "Fold: Fold Level 4",
+        5 => "Fold: Fold Level 5",
+        6 => "Fold: Fold Level 6",
+        7 => "Fold: Fold Level 7",
+        _ => "Fold: Fold Level",
+    }
+}
+
+/// The title of [`Command::IndentWithSpaces`] at `size` spaces.
+pub(super) fn indent_with_spaces_label(size: u8) -> &'static str {
+    match size {
+        1 => "Indent with 1 Space",
+        2 => "Indent with 2 Spaces",
+        3 => "Indent with 3 Spaces",
+        4 => "Indent with 4 Spaces",
+        5 => "Indent with 5 Spaces",
+        6 => "Indent with 6 Spaces",
+        7 => "Indent with 7 Spaces",
+        8 => "Indent with 8 Spaces",
+        _ => "Indent with Spaces",
+    }
+}
 
 impl Command {
     /// The terse verb shown after the chord in the status hints bar, or `None` to
@@ -128,6 +158,10 @@ impl Command {
             Self::OpenBlameDetail => "blame detail",
             Self::ShowLoadedConfig => "settings",
             Self::SelectColorTheme => "theme",
+            Self::SelectIndentation => "indentation",
+            Self::DetectIndentation => "detect indentation",
+            Self::IndentWithTabs => "indent with tabs",
+            Self::IndentWithSpaces(_) => "indent with spaces",
             Self::ManageLanguageServers => "language servers",
             Self::CheckLanguageServerUpdates => "lsp updates",
             Self::ShowLanguageServerLog => "lsp log",

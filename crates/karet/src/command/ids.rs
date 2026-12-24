@@ -53,7 +53,12 @@ impl Command {
 }
 
 command_ids! {
-    unbindable: [Command::InsertChar(_), Command::GoToTab(_), Command::FoldLevel(_)];
+    unbindable: [
+        Command::InsertChar(_),
+        Command::GoToTab(_),
+        Command::FoldLevel(_),
+        Command::IndentWithSpaces(_),
+    ];
     Quit => "quit",
     ToggleSidebar => "toggleSidebar",
     ToggleFocus => "toggleFocus",
@@ -293,6 +298,17 @@ command_ids! {
     InsertNewline => "insertNewline",
     Indent => "indent",
     Outdent => "outdent",
+    SelectIndentation => "selectIndentation",
+    DetectIndentation => "detectIndentation",
+    IndentWithTabs => "indentWithTabs",
+    IndentWithSpaces(1) => "indentWithSpaces.1",
+    IndentWithSpaces(2) => "indentWithSpaces.2",
+    IndentWithSpaces(3) => "indentWithSpaces.3",
+    IndentWithSpaces(4) => "indentWithSpaces.4",
+    IndentWithSpaces(5) => "indentWithSpaces.5",
+    IndentWithSpaces(6) => "indentWithSpaces.6",
+    IndentWithSpaces(7) => "indentWithSpaces.7",
+    IndentWithSpaces(8) => "indentWithSpaces.8",
     DeleteBackward => "deleteBackward",
     DeleteForward => "deleteForward",
     DeleteWordBackward => "deleteWordBackward",

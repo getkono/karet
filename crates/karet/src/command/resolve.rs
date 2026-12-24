@@ -51,6 +51,8 @@ static PALETTE: &[Command] = &[
     Command::ToggleBlockComment,
     Command::Indent,
     Command::Outdent,
+    Command::SelectIndentation,
+    Command::DetectIndentation,
     Command::ToggleBold,
     Command::ToggleItalic,
     Command::ToggleStrikethrough,
