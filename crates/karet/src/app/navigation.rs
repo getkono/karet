@@ -47,7 +47,8 @@ pub(crate) const NAV_LINE_THRESHOLD: u32 = 10;
 pub(crate) struct NavPoint {
     pub(crate) path: PathBuf,
     pub(crate) position: LineCol,
-    /// The buffer version `position` is valid in; `None` for a tab with no text.
+    /// The buffer version `position` is valid in; `None` for a tab with no text,
+    /// whether it never has any (an image) or is still waiting for it.
     pub(crate) version: Option<u64>,
     /// Whether the tab was the pane's reusable preview slot.
     pub(crate) preview: bool,
@@ -87,8 +88,11 @@ impl NavHistory {
     pub(crate) fn observe(&mut self, now: NavPoint) {
         let shifted = std::mem::take(&mut self.edited);
         if let Some(current) = self.current.take() {
-            // Same file, new text: an edit moved the caret, not a navigation.
-            let edited = current.path == now.path && (shifted || current.version != now.version);
+            // Same file, new text: an edit moved the caret, not a navigation. Nor is
+            // there a navigation where no text is shown, as when a waiting tab turns
+            // out not to be text and becomes a hex view, which has no caret.
+            let edited = current.path == now.path
+                && (shifted || now.version.is_none() || current.version != now.version);
             // Arrowing through the explorer swaps the preview slot file by file;
             // that is browsing, and only the place it started from is a step. A
             // move within one preview file is not browsing.
@@ -242,16 +246,24 @@ impl NavHistory {
 
 impl App {
     /// The focused pane's location: its active tab's file and caret.
+    ///
+    /// A tab still waiting for its text is at the place its first fill will put
+    /// the caret, not at the top of the empty placeholder. It has no version yet,
+    /// so the text arriving reads as new text rather than as a move.
     fn nav_point(&self) -> Option<NavPoint> {
         let tab = self.tabs.get(self.active)?;
         let path = tab.path()?.to_path_buf();
-        let version = match &tab.kind {
-            TabKind::Code { buffer, .. } => Some(buffer.version()),
-            _ => None,
+        let (position, version) = match (&tab.kind, tab.fill_caret) {
+            (TabKind::Code { .. }, Some(caret)) => {
+                let held = tab.fill_view.as_ref();
+                (held.map_or(caret, |view| view.cursors.primary().head), None)
+            },
+            (TabKind::Code { buffer, .. }, None) => (tab.editor.cursor(), Some(buffer.version())),
+            _ => (tab.editor.cursor(), None),
         };
         Some(NavPoint {
             path,
-            position: tab.editor.cursor(),
+            position,
             version,
             preview: tab.is_preview,
         })
