@@ -143,6 +143,9 @@ impl App {
     /// current focus is preserved (selection-follows-preview).
     pub(super) fn install_preview_tab(&mut self, mut tab: Tab, steal_focus: bool) {
         tab.view = self.alloc_view();
+        if tab.is_diff() {
+            self.identify_tab(&mut tab);
+        }
         match self.tabs.iter().position(|t| t.is_preview) {
             Some(idx) => {
                 self.tabs[idx] = tab;
@@ -200,6 +203,8 @@ impl App {
         // Only a tab the client fills from raw bytes is classified; a document
         // or a conversion is asked for when the tab registers.
         let reads_bytes = matches!(tab.kind, TabKind::Hex { .. } | TabKind::Placeholder { .. });
+        // The same file as the placeholder, so the same link or not.
+        tab.is_symlink = self.tabs[self.active].is_symlink;
         self.tabs[self.active] = tab;
         self.keyboard.focus_editor();
         // Asked before registering: the reserved tab's own classification would
@@ -223,6 +228,9 @@ impl App {
     /// `--view github` still wins.
     pub(super) fn push_tab(&mut self, mut tab: Tab) {
         tab.view = self.alloc_view();
+        if tab.is_diff() {
+            self.identify_tab(&mut tab);
+        }
         if self.tabs.len() == 1 && matches!(self.tabs[0].kind, TabKind::Welcome) {
             self.tabs[0] = tab;
             self.set_active(0);
