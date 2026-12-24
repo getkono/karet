@@ -88,8 +88,11 @@ impl NavHistory {
     pub(crate) fn observe(&mut self, now: NavPoint) {
         let shifted = std::mem::take(&mut self.edited);
         if let Some(current) = self.current.take() {
-            // Same file, new text: an edit moved the caret, not a navigation.
-            let edited = current.path == now.path && (shifted || current.version != now.version);
+            // Same file, new text: an edit moved the caret, not a navigation. Nor is
+            // there a navigation where no text is shown, as when a waiting tab turns
+            // out not to be text and becomes a hex view, which has no caret.
+            let edited = current.path == now.path
+                && (shifted || now.version.is_none() || current.version != now.version);
             // Arrowing through the explorer swaps the preview slot file by file;
             // that is browsing, and only the place it started from is a step. A
             // move within one preview file is not browsing.

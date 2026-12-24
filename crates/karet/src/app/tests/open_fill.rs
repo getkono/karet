@@ -606,6 +606,41 @@ fn a_fill_that_clamps_the_caret_is_not_a_step() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file that turns out not to be UTF-8 becomes a hex view, which has no caret:
+/// the waiting tab's line 40 giving way to its line 0 is not a move.
+#[test]
+fn a_jump_that_falls_back_to_hex_adds_no_step() {
+    let (mut app, dir, [a, b], _text) = jumped_twice("fill-nav-not-utf8");
+    let closed = app.tabs.iter().position(|tab| tab.path() == Some(&a));
+    app.close_tab_at(closed.unwrap_or_default());
+    app.dispatch(Command::JumpBack);
+    app.observe_navigation();
+    assert_eq!(nav_depth(&app), Some((0, 1)));
+
+    app.on_backend_event(None, SessionEvent::NotUtf8 { path: a.clone() });
+    app.observe_navigation();
+    let kind = &app.tabs[app.active].kind;
+    assert!(matches!(kind, TabKind::Hex { path, .. } if *path == a));
+    assert_eq!(nav_depth(&app), Some((0, 1)), "the fallback spent nothing");
+
+    app.dispatch(Command::JumpForward);
+    app.observe_navigation();
+    assert_eq!(place(&app), (Some(b.as_path()), 40));
+
+    // The same for a new jump: one step, back to where it started.
+    let c = dir.join("c.rs");
+    write_file(&dir, "c.rs", b"text\n");
+    let before = nav_depth(&app).unwrap_or_default().0;
+    app.jump_to_location(&c, LineCol::new(40, 0));
+    app.observe_navigation();
+    app.on_backend_event(None, SessionEvent::NotUtf8 { path: c.clone() });
+    app.observe_navigation();
+    assert_eq!(nav_depth(&app), Some((before + 1, 0)), "only b.rs was left");
+    app.dispatch(Command::JumpBack);
+    assert_eq!(place(&app), (Some(b.as_path()), 40));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_waiting_tab_is_left_from_its_held_view() {
     let (mut app, _backend, dir) = reserved("fill-nav-view", "text\n");
