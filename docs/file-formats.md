@@ -235,7 +235,8 @@ An `.svg` file opens as text, and the two Markdown preview commands above (`Ctrl
 and the same two buttons in the tab strip) show it as a picture beside its source or
 across the whole pane. The picture is the buffer as it stands, saved or not. It is drawn
 by the pure-Rust [`resvg`](https://github.com/linebender/resvg) off the UI thread and at
-the size of the pane, so it is as sharp as the terminal allows at any size.
+the size of the pane, so it is as sharp as the terminal allows, up to 4,000,000 pixels
+(2000×2000, say). A picture that covers more is drawn at that many and enlarged to fit.
 
 - It fills the pane in its own proportions, on a white page as in a browser.
 - While the source is not valid SVG, the last good picture stays up and the parser's
@@ -247,6 +248,12 @@ the size of the pane, so it is as sharp as the terminal allows at any size.
 - Nothing outside the document is read or fetched: an `<image>` naming a file or a URL is
   left out of the picture, while one embedded as a `data:` URL is drawn, up to 4096×4096
   pixels of them in total. Scripts and animation do not run.
+- A document that would crash the renderer is refused as invalid source is, with the
+  reason below the last good picture: a curve reaching more than 131,072 pixels from the
+  picture's corner at the size it is drawn (a straight-edged shape, 16,777,216), a
+  pattern whose tile is more than 4096×4096 pixels there (often a missing
+  `patternUnits="userSpaceOnUse"`), or layers, masks and filters that would hold more
+  than 1 GiB of pixels at once.
 
 Without the `svg` feature an SVG file is text only. An SVG inside a Markdown document is
 still a chip.

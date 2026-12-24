@@ -16,6 +16,8 @@
 //! through unicode placeholders, so it sits under popups and shows in every pane, and
 //! as halfblocks elsewhere.
 
+use std::cell::Cell;
+use std::sync::Once;
 use std::sync::mpsc;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
@@ -37,6 +39,7 @@ use crate::tab::TabKind;
 
 /// The most pixels a picture is drawn at. A pane with more is filled by scaling: past
 /// this, each keystroke would cost more to transmit than the detail is worth.
+/// `docs/file-formats.md` tells the user.
 const MAX_PIXELS: f64 = 4_000_000.0;
 
 /// The most cells a side a picture spans: Kitty's placeholders address no more.
@@ -57,6 +60,9 @@ const POLL: (Duration, Duration) = (Duration::from_millis(30), Duration::from_mi
 /// The stack a draw runs on: the parser and the renderer both recurse into nested
 /// elements, up to the parser's own limit of 1024.
 const STACK: usize = 64 * 1024 * 1024;
+
+/// What the preview shows when the renderer gives no reason of its own.
+const RENDERER_FAILED: &str = "the renderer failed";
 
 /// The Kitty images the terminal holds for SVG previews.
 #[derive(Debug, Default)]
@@ -148,7 +154,7 @@ impl App {
             let result = match job.result.try_recv() {
                 Ok(result) => result,
                 Err(TryRecvError::Empty) => continue,
-                Err(TryRecvError::Disconnected) => Err("the renderer failed".to_owned()),
+                Err(TryRecvError::Disconnected) => Err(RENDERER_FAILED.to_owned()),
             };
             finish(preview, result);
         }
@@ -202,12 +208,54 @@ fn start(preview: &mut SvgPreviewState, text: TextSnapshot, key: SvgKey, rasters
         .name("karet-svg-preview".to_owned())
         .stack_size(STACK)
         .spawn(move || {
+            let drawn = contain_renderer_panics(|| raster(text.as_str(), key, id))
+                .unwrap_or_else(|| Err(RENDERER_FAILED.to_owned()));
             // The preview may have closed meanwhile; then nobody wants the picture.
-            let _ = results.send(raster(text.as_str(), key, id));
+            let _ = results.send(drawn);
         });
     if let Err(error) = started {
         finish(preview, Err(error.to_string()));
     }
+}
+
+thread_local! {
+    /// Set only while [`contain_renderer_panics`] runs a draw on this thread: a panic
+    /// here is logged rather than handed to the host's hook.
+    static CONTAINED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run `draw`, returning `None` when it panics, without the panic reaching the host's
+/// panic hook.
+///
+/// The renderer panics on some valid documents. Catching that is not enough: the
+/// process-wide hook runs before unwinding starts, and the one `ratatui::init` installs
+/// restores the terminal, which would leave the editor running on a reset screen. The
+/// hook installed here wraps whatever hook is current, so a panic on any other thread
+/// still reaches it unchanged.
+fn contain_renderer_panics<T>(draw: impl FnOnce() -> T) -> Option<T> {
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(wrap_panic_hook);
+    let mark = |contained: bool| {
+        // Unavailable only while the thread is being torn down, when no draw runs.
+        let _ = CONTAINED.try_with(|slot| slot.set(contained));
+    };
+    mark(true);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(draw)).ok();
+    mark(false);
+    result
+}
+
+/// Wrap the current panic hook so a panic inside [`contain_renderer_panics`] is logged
+/// instead of passed on.
+fn wrap_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if CONTAINED.try_with(Cell::get).unwrap_or(false) {
+            tracing::error!(%info, "svg preview: the renderer panicked");
+        } else {
+            previous(info);
+        }
+    }));
 }
 
 /// End `preview`'s running draw with `result`. A failed one leaves the last good
@@ -286,7 +334,7 @@ impl App {
                 let result = job
                     .result
                     .recv()
-                    .unwrap_or_else(|_| Err("the renderer failed".to_owned()));
+                    .unwrap_or_else(|_| Err(RENDERER_FAILED.to_owned()));
                 finish(preview, result);
             }
         }
@@ -296,6 +344,56 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_renderer_panic_never_reaches_the_host_panic_hook() {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
+
+        // The hook is process-wide. It counts only this test's panics, so another test
+        // panicking meanwhile is passed through.
+        const CONTAINED_PANIC: &str = "svg-preview-contained-panic";
+        const OTHER_PANIC: &str = "svg-preview-other-thread-panic";
+        let contained_seen = Arc::new(AtomicUsize::new(0));
+        let other_seen = Arc::new(AtomicUsize::new(0));
+        let original: Arc<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync> =
+            Arc::from(std::panic::take_hook());
+        {
+            let (original, contained_seen, other_seen) =
+                (original.clone(), contained_seen.clone(), other_seen.clone());
+            std::panic::set_hook(Box::new(move |info| {
+                match info.payload().downcast_ref::<&str>() {
+                    Some(&CONTAINED_PANIC) => contained_seen.fetch_add(1, Ordering::SeqCst),
+                    Some(&OTHER_PANIC) => other_seen.fetch_add(1, Ordering::SeqCst),
+                    _ => {
+                        original(info);
+                        0
+                    },
+                };
+            }));
+        }
+        wrap_panic_hook();
+
+        let drawn: Option<()> = contain_renderer_panics(|| std::panic::panic_any(CONTAINED_PANIC));
+        let elsewhere = std::thread::spawn(|| std::panic::panic_any(OTHER_PANIC)).join();
+
+        // Restore before asserting, so a failure here leaves the next test a sane hook.
+        let _ = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| original(info)));
+
+        assert!(drawn.is_none(), "a panicked draw gives no picture");
+        let hook_runs = contained_seen.load(Ordering::SeqCst);
+        assert_eq!(hook_runs, 0, "the host hook ran");
+        assert!(elsewhere.is_err());
+        let passed_on = other_seen.load(Ordering::SeqCst);
+        assert_eq!(
+            passed_on, 1,
+            "another thread's panic must reach the host hook"
+        );
+        // The marker is cleared on the way out: this thread's later panics are not hidden.
+        assert!(!CONTAINED.with(Cell::get));
+    }
 
     #[test]
     fn a_picture_fits_the_room_in_its_own_proportions() {
