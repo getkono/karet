@@ -96,6 +96,9 @@ struct Connection<R> {
         crate::api::DocumentId,
         std::sync::Arc<crate::local::DocSnapshot>,
     >,
+    /// Documents whose last description was too large to send, so the user is
+    /// told once rather than on every snapshot that fails the same way.
+    oversized: std::collections::HashSet<crate::api::DocumentId>,
 }
 
 impl<R> Connection<R>
@@ -112,6 +115,7 @@ where
             awaiting: None,
             fences: std::collections::HashMap::new(),
             latest: std::collections::HashMap::new(),
+            oversized: std::collections::HashSet::new(),
         }
     }
 
@@ -191,24 +195,51 @@ where
         let Some(update) = update else {
             return Ok(());
         };
+        let complete = matches!(update.text, TextUpdate::Full(_));
+        let render = Event::Render {
+            doc,
+            update: Box::new(update),
+        };
+        if let Err(bytes) = self.try_send_event(None, render)? {
+            return self.on_oversized_render(doc, bytes);
+        }
+        self.oversized.remove(&doc);
         // The re-description a refusal is waiting for: the client's edits to this
         // document are placeable again once it has received this frame. Only the
         // first one counts — a resync answered after it describes the same text
         // again, and an edit composed on the first is already placeable.
-        if matches!(update.text, TextUpdate::Full(_))
+        if complete
             && let Some(fence) = self.fences.get_mut(&doc)
             && *fence == u64::MAX
         {
-            *fence = self.seq.saturating_add(1);
+            *fence = self.seq;
         }
-        self.send_event(
-            None,
-            Event::Render {
-                doc,
-                update: Box::new(update),
-            },
-        )
-        .await
+        Ok(())
+    }
+
+    /// Account for a description of `doc` that never left, `bytes` long.
+    ///
+    /// The projection has already recorded it as sent, so it is forgotten: the
+    /// next snapshot describes the document from scratch instead of as a change
+    /// to text the client does not hold. Nothing asked for a render, so no
+    /// request can carry the refusal and the user is told outright.
+    fn on_oversized_render(
+        &mut self,
+        doc: crate::api::DocumentId,
+        bytes: usize,
+    ) -> Result<(), RemoteError> {
+        self.projection.forget(doc);
+        if !self.oversized.insert(doc) {
+            return Ok(());
+        }
+        let notice = oversized_notice(
+            bytes,
+            "a document's contents",
+            "are too large to send over the remote connection, so its tab cannot show them",
+        );
+        // A notice is a line of text; it always fits.
+        let _ = self.try_send_event(None, notice)?;
+        Ok(())
     }
 
     /// Describe `doc` from scratch, because the client discarded its replica.
@@ -327,6 +358,7 @@ where
                 self.projection.forget(*doc);
                 self.latest.remove(doc);
                 self.fences.remove(doc);
+                self.oversized.remove(doc);
             },
             // Any other answer to a pending edit is the session refusing it — a
             // stale or overlapping change, or a document that has gone. The
@@ -363,40 +395,45 @@ where
     /// better than a lost session. When it answered a request, a notification
     /// takes its place on that request id, so the caller is not left waiting.
     async fn send_event(&mut self, id: Option<RequestId>, event: Event) -> Result<(), RemoteError> {
-        // A payload that refuses to encode is one that must not travel — a GitHub
-        // token is the deliberate case.
+        if let Err(bytes) = self.try_send_event(id, event)?
+            && id.is_some()
+        {
+            let refusal = oversized_notice(
+                bytes,
+                "an answer",
+                "is too large to send over the remote connection",
+            );
+            // A notice is a line of text; it always fits.
+            let _ = self.try_send_event(id, refusal)?;
+        }
+        Ok(())
+    }
+
+    /// Number and queue one event, or report the size of a body too large for
+    /// one frame, which is left unsent.
+    ///
+    /// An event that refuses to encode is one that must not travel — a GitHub
+    /// token is the deliberate case — so it is dropped rather than reported.
+    fn try_send_event(
+        &mut self,
+        id: Option<RequestId>,
+        event: Event,
+    ) -> Result<Result<(), usize>, RemoteError> {
         let body = match self.encode_event(id, event) {
             Ok(body) => body,
             Err(error) => {
                 tracing::warn!(%error, "dropping an event that cannot cross a connection");
-                return Ok(());
+                return Ok(Ok(()));
             },
         };
         if frame::fits(body.len()) {
-            return self.queue(body);
+            return self.queue(body).map(Ok);
         }
         tracing::warn!(
             bytes = body.len(),
             "dropping an event too large for one frame"
         );
-        if id.is_none() {
-            return Ok(());
-        }
-        let refusal = Event::Notification {
-            severity: karet_core::Severity::Error,
-            kind: karet_core::NotificationKind::System,
-            message: format!(
-                "an answer of {} MiB is too large to send over the remote connection",
-                body.len() / (1024 * 1024)
-            ),
-        };
-        match self.encode_event(id, refusal) {
-            Ok(body) => self.queue(body),
-            Err(error) => {
-                tracing::warn!(%error, "dropping the refusal of an oversized event");
-                Ok(())
-            },
-        }
+        Ok(Err(body.len()))
     }
 
     /// Number one event and encode its frame.
@@ -418,6 +455,15 @@ where
         self.outgoing
             .send(body)
             .map_err(|_| RemoteError::Protocol("the connection's writer has stopped".to_owned()))
+    }
+}
+
+/// The error a client shows in place of a `bytes`-long event it cannot be sent.
+fn oversized_notice(bytes: usize, what: &str, outcome: &str) -> Event {
+    Event::Notification {
+        severity: karet_core::Severity::Error,
+        kind: karet_core::NotificationKind::System,
+        message: format!("{what} ({} MiB) {outcome}", bytes / (1024 * 1024)),
     }
 }
 
@@ -503,6 +549,53 @@ mod tests {
         );
         let (_, after) = next_event(&mut queued)?;
         assert!(matches!(after, Event::Closed { doc: DocumentId(2) }));
+        Ok(())
+    }
+
+    /// A document too large for one frame is reported once, not left blank in
+    /// silence, and what was dropped is not remembered as sent: the next
+    /// snapshot that fits describes the document whole.
+    #[tokio::test]
+    async fn an_oversized_render_is_reported_once_and_forgotten() -> TestResult {
+        let (mut connection, mut queued) = connection();
+        let doc = DocumentId(4);
+        connection.fences.insert(doc, u64::MAX);
+        let large = "x".repeat(super::frame::MAX_FRAME);
+
+        connection.on_snapshot(doc, snapshot(1, &large)).await?;
+        connection.on_snapshot(doc, snapshot(2, &large)).await?;
+        assert_eq!(
+            connection.fences.get(&doc),
+            Some(&u64::MAX),
+            "a re-description that never left unlocks no edit"
+        );
+        connection.on_snapshot(doc, snapshot(3, "small")).await?;
+
+        let (_, notice) = next_event(&mut queued)?;
+        assert!(
+            matches!(
+                &notice,
+                Event::Notification { severity: karet_core::Severity::Error, message, .. }
+                    if message.contains("too large")
+            ),
+            "{notice:?}"
+        );
+        let (_, render) = next_event(&mut queued)?;
+        assert!(
+            matches!(
+                &render,
+                Event::Render { doc: DocumentId(4), update }
+                    if update.text == TextUpdate::Full("small".to_owned())
+            ),
+            "{render:?}"
+        );
+        assert!(queued.try_recv().is_err(), "nothing else was sent");
+        assert!(connection.fences.get(&doc).is_some_and(|f| *f < u64::MAX));
+
+        // The document grew past the frame again: that is news once more.
+        connection.on_snapshot(doc, snapshot(4, &large)).await?;
+        let (_, again) = next_event(&mut queued)?;
+        assert!(matches!(again, Event::Notification { .. }), "{again:?}");
         Ok(())
     }
 
