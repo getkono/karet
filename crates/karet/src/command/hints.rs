@@ -1,6 +1,6 @@
 //! [`Command::hint_verb`]: the terse verb the status bar advertises for a
-//! command, and the titles of the commands that carry a number. Split out of
-//! `command.rs` to keep that file under the workspace code-line ceiling — a pure
+//! command, and the titles of the commands that carry a number or a panel. Split
+//! out of `command.rs` to keep that file under the workspace code-line ceiling — a pure
 //! relocation, no behaviour change.
 
 use super::*;
@@ -31,6 +31,20 @@ pub(super) fn indent_with_spaces_label(size: u8) -> &'static str {
         7 => "Indent with 7 Spaces",
         8 => "Indent with 8 Spaces",
         _ => "Indent with Spaces",
+    }
+}
+
+/// The title of [`Command::SelectPanel`] for `panel`.
+pub(super) fn panel_label(panel: SidebarPanel) -> &'static str {
+    match panel {
+        SidebarPanel::Explorer => "View: Show Explorer",
+        SidebarPanel::Search => "View: Show Search",
+        SidebarPanel::SourceControl => "View: Show Source Control",
+        SidebarPanel::Spelling => "View: Show Spelling",
+        SidebarPanel::Todos => "View: Show Todos",
+        SidebarPanel::Debug => "View: Show Debug",
+        SidebarPanel::Problems => "View: Show Problems",
+        SidebarPanel::Hierarchy => "View: Show Hierarchy",
     }
 }
 
