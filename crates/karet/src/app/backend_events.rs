@@ -605,8 +605,12 @@ impl App {
                 result,
             } => self.apply_change_prepared(&path, staged, result),
             SessionEvent::DiffPrepared { result, .. } => self.apply_diff_prepared(id, result),
-            SessionEvent::DocumentConverted { path, markdown } => {
-                self.apply_document_converted(id, &path, markdown);
+            SessionEvent::DocumentConverted {
+                path,
+                markdown,
+                len,
+            } => {
+                self.apply_document_converted(id, &path, markdown, len);
             },
             SessionEvent::MarkdownLintFixed { fixed, .. } => self.markdown_lint_fixed(fixed),
             SessionEvent::DictionaryWordAdded { word, path } => {

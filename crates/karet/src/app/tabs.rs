@@ -724,13 +724,15 @@ impl App {
     }
 
     /// Fill the reserved DOCX preview owned by the answering conversion request
-    /// with its markdown, or degrade it to a placeholder on failure. A closed
-    /// tab drops the answer.
+    /// with its markdown, or degrade it to a placeholder on failure, showing the
+    /// file's length `len` as the backend measured it. A closed tab drops the
+    /// answer.
     pub(super) fn apply_document_converted(
         &mut self,
         id: Option<RequestId>,
         path: &Path,
         markdown: Result<String, String>,
+        len: u64,
     ) {
         let Some(view) = id.and_then(|id| self.pending_conversions.remove(&id)) else {
             // Unsolicited (a notebook kernel re-rendered its preview):
@@ -773,7 +775,6 @@ impl App {
                     tab.kind = Tab::document_preview(path.to_path_buf(), text).kind;
                 },
                 Err(message) => {
-                    let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
                     // The registry routes DOCX and notebooks by extension
                     // alone, so no bytes are needed to name what failed.
                     tab.kind = TabKind::Placeholder {

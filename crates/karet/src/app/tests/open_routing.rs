@@ -167,6 +167,7 @@ fn a_remote_too_large_verdict_shows_the_files_length() {
                 kind: FileKind::TooLarge { len },
                 len,
                 head: Vec::new(),
+                is_symlink: false,
             }),
         },
     );
@@ -232,6 +233,7 @@ fn a_remote_docx_settles_the_size_guard_before_converting() {
                 kind: FileKind::TooLarge { len },
                 len,
                 head: Vec::new(),
+                is_symlink: false,
             }),
         },
     );
@@ -264,6 +266,7 @@ fn a_remote_docx_under_the_guard_converts_on_the_verdict() {
                 kind: FileKind::Docx,
                 len: 10,
                 head: Vec::new(),
+                is_symlink: false,
             }),
         },
     );
@@ -327,6 +330,7 @@ fn a_guarded_verdict_landing_after_open_anyway_keeps_the_opened_tab() {
                 kind: FileKind::TooLarge { len },
                 len,
                 head: Vec::new(),
+                is_symlink: false,
             }),
         },
     );
@@ -434,6 +438,7 @@ fn reading(backend: &RecordingBackend, app: &mut App, path: &Path) -> RequestId 
                 kind: FileKind::Binary,
                 len: 8,
                 head: Vec::new(),
+                is_symlink: false,
             }),
         },
     );
@@ -480,6 +485,7 @@ fn a_read_stops_when_its_tab_closes_and_is_never_doubled() {
                 offset: 0,
                 bytes: vec![0; 4],
                 total_len: 8,
+                modified_nanos: None,
             }),
         },
     );

@@ -58,6 +58,26 @@
         Ok(())
     }
 
+    /// The client shows the length of a file that would not convert, and may have
+    /// no disk to read it from.
+    #[cfg(feature = "docx")]
+    #[test]
+    fn a_failed_conversion_reports_the_files_length() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("broken.docx");
+        std::fs::write(&path, b"this is not a zip archive")?;
+        let (mut session, mut events, _snaps) = Session::new(SessionConfig::default());
+
+        session.handle(RequestId(1), DocumentCommand::Convert { path });
+
+        let answer = await_event(&mut events, EVENT_DEADLINE, |_, event| match event {
+            Event::DocumentConverted { markdown, len, .. } => Some((markdown.is_err(), len)),
+            _ => None,
+        });
+        assert_eq!(answer, Some((true, 25)));
+        Ok(())
+    }
+
     #[cfg(feature = "cbor")]
     #[test]
     fn cbor_opens_decoded_and_save_reencodes() -> TestResult {

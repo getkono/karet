@@ -319,3 +319,41 @@ fn a_dotted_directory_is_copied_under_a_directorys_name() {
     let kept = app.explorer_clipboard.as_ref();
     assert!(kept.is_some_and(|clipboard| clipboard.dirs.contains(&source)));
 }
+
+/// A root this machine has, holding a file of the same name as the workspace's:
+/// whatever it says about that file is about another one.
+#[cfg(feature = "docx")]
+#[test]
+fn a_failed_conversion_shows_the_length_the_backend_measured() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let present = dir.path().join("report.docx");
+    std::fs::write(&present, "nine byte")?;
+    for path in [present, Path::new(ROOT).join("report.docx")] {
+        let mut app = remote_app();
+        app.open_path(&path);
+        app.pending_classify.clear();
+        app.tabs[app.active].size_unchecked = false;
+        app.register_doc(app.active);
+        let request = app.pending_conversions.keys().next().copied();
+        assert!(request.is_some(), "the conversion was asked for");
+
+        app.on_backend_event(
+            request,
+            SessionEvent::DocumentConverted {
+                path: path.clone(),
+                markdown: Err("could not convert".to_owned()),
+                len: 4321,
+            },
+        );
+
+        assert!(
+            matches!(
+                app.tabs[app.active].kind,
+                TabKind::Placeholder { len: 4321, .. }
+            ),
+            "{}",
+            path.display()
+        );
+    }
+    Ok(())
+}

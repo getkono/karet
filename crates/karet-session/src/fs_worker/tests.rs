@@ -748,3 +748,113 @@ fn a_fifo_is_refused_rather_than_opened() -> TestResult {
     assert!(copied.is_err());
     Ok(())
 }
+
+/// Read `path` the way a document's preview asks for an image it embeds, from a
+/// session rooted at `root`.
+fn read_embedded(root: &Path, path: &Path, len: u64) -> Option<Result<FileChunk, String>> {
+    let (_, event) = answer(FsJob::ReadPreviewImage {
+        id: RequestId(1),
+        roots: vec![root.to_path_buf()],
+        path: path.to_path_buf(),
+        offset: 0,
+        len,
+    });
+    match event {
+        Event::FileBytes { result, .. } => Some(result),
+        _ => None,
+    }
+}
+
+#[test]
+fn an_image_inside_the_workspace_is_read() -> TestResult {
+    let dir = tree(&[("docs/logo.png", b"pixels")]).ok_or("a scratch tree")?;
+    let path = dir.path().join("docs/logo.png");
+
+    let chunk = read_embedded(dir.path(), &path, 64).ok_or("an answer")??;
+
+    assert_eq!(chunk.bytes, b"pixels");
+    assert!(chunk.is_final());
+    assert!(chunk.modified_nanos.is_some());
+    // Asking for nothing still says which contents the file has.
+    let probe = read_embedded(dir.path(), &path, 0).ok_or("an answer")??;
+    assert!(probe.bytes.is_empty());
+    assert_eq!(probe.total_len, 6);
+    assert_eq!(probe.modified_nanos, chunk.modified_nanos);
+    Ok(())
+}
+
+#[test]
+fn an_image_outside_the_workspace_is_refused() -> TestResult {
+    let dir = tree(&[("outside.png", b"secret"), ("ws/README.md", b"")]).ok_or("a scratch tree")?;
+    let root = dir.path().join("ws");
+
+    for path in [
+        dir.path().join("outside.png"),
+        root.join("../outside.png"),
+        root.join("missing.png"),
+        root.clone(),
+    ] {
+        let read = read_embedded(&root, &path, 64).ok_or("an answer")?;
+        assert!(read.is_err(), "{}: {read:?}", path.display());
+    }
+    Ok(())
+}
+
+/// Only the workspace host can see that a link leaves the workspace, so it is the
+/// one that must refuse it; a link that stays inside is an ordinary image.
+#[cfg(unix)]
+#[test]
+fn an_image_behind_a_link_is_judged_by_where_the_link_leads() -> TestResult {
+    use std::os::unix::fs::symlink;
+
+    let dir =
+        tree(&[("outside.png", b"secret"), ("ws/real.png", b"pixels")]).ok_or("a scratch tree")?;
+    let root = dir.path().join("ws");
+    symlink(dir.path().join("outside.png"), root.join("out.png"))?;
+    symlink(dir.path(), root.join("up"))?;
+    symlink("real.png", root.join("in.png"))?;
+
+    for name in ["out.png", "up/outside.png"] {
+        let read = read_embedded(&root, &root.join(name), 64).ok_or("an answer")?;
+        assert!(read.is_err(), "{name}: {read:?}");
+    }
+    let inside = read_embedded(&root, &root.join("in.png"), 64).ok_or("an answer")??;
+    assert_eq!(inside.bytes, b"pixels");
+
+    // A root that is itself a link still contains its own files.
+    let alias = dir.path().join("alias");
+    symlink(&root, &alias)?;
+    let aliased = read_embedded(&alias, &alias.join("real.png"), 64).ok_or("an answer")??;
+    assert_eq!(aliased.bytes, b"pixels");
+    Ok(())
+}
+
+#[test]
+fn an_image_over_the_size_guard_is_refused() -> TestResult {
+    let dir = tree(&[("huge.png", b"")]).ok_or("a scratch tree")?;
+    let path = dir.path().join("huge.png");
+    let file = std::fs::File::options().write(true).open(&path)?;
+
+    file.set_len(karet_filetype::SIZE_GUARD)?;
+    let at_the_limit = read_embedded(dir.path(), &path, 4).ok_or("an answer")?;
+    assert!(at_the_limit.is_ok(), "{at_the_limit:?}");
+    file.set_len(karet_filetype::SIZE_GUARD + 1)?;
+    let over = read_embedded(dir.path(), &path, 4).ok_or("an answer")?;
+    assert!(over.is_err(), "{over:?}");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn classification_says_whether_the_path_is_itself_a_link() -> TestResult {
+    let dir = tree(&[("real.rs", b"fn main() {}\n")]).ok_or("a scratch tree")?;
+    std::os::unix::fs::symlink("real.rs", dir.path().join("alias.rs"))?;
+
+    let real = classify_path(&dir.path().join("real.rs"), false).ok_or("an answer")??;
+    let alias = classify_path(&dir.path().join("alias.rs"), false).ok_or("an answer")??;
+
+    assert!(!real.is_symlink);
+    assert!(alias.is_symlink);
+    assert_eq!(alias.len, real.len);
+    Ok(())
+}
