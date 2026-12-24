@@ -47,6 +47,16 @@ pub(crate) use language_servers::LanguageServersViewState;
 use ratatui::layout::Rect;
 pub(crate) use view_state::MarkdownPreviewState;
 pub(crate) use view_state::PreviewKey;
+#[cfg(feature = "svg")]
+pub(crate) use view_state::SvgJob;
+#[cfg(feature = "svg")]
+pub(crate) use view_state::SvgKey;
+#[cfg(feature = "svg")]
+pub(crate) use view_state::SvgPaint;
+#[cfg(feature = "svg")]
+pub(crate) use view_state::SvgPreviewState;
+#[cfg(feature = "svg")]
+pub(crate) use view_state::SvgRaster;
 pub use view_state::ViewMode;
 
 use crate::pending::Pending;
@@ -495,6 +505,9 @@ pub struct Tab {
     pub(crate) markdown_table_lines: std::sync::Arc<Vec<RangeInclusive<u32>>>,
     /// A rendered Markdown preview shown inside this editor view, when enabled.
     pub(crate) markdown_preview: Option<MarkdownPreviewState>,
+    /// A rendered SVG preview shown inside this editor view, when enabled.
+    #[cfg(feature = "svg")]
+    pub(crate) svg_preview: Option<SvgPreviewState>,
     /// Dedicated three-way conflict presentation for this editable code document.
     pub(crate) merge_conflict: Option<MergeConflictState>,
     /// Where the caret goes once a reserved code tab first fills, or `None`
@@ -578,6 +591,8 @@ impl Tab {
             conflict_decorations: None,
             markdown_table_lines: std::sync::Arc::default(),
             markdown_preview: None,
+            #[cfg(feature = "svg")]
+            svg_preview: None,
             merge_conflict: None,
             fill_caret: None,
             fill_since: None,
@@ -879,7 +894,8 @@ impl Tab {
     /// format, which the session fixed when it loaded the file and a rename does
     /// not change: a text document takes the new path's text type, while a CBOR
     /// document stays CBOR (the session still saves it as CBOR), and a text
-    /// document renamed to `.cbor` is still text, so it keeps the type it had.
+    /// document renamed to `.cbor` is still text, so it keeps the type it had. An
+    /// open Markdown or SVG preview closes when the new type has none.
     pub(crate) fn retarget(&mut self, path: &Path) {
         let target = match &mut self.kind {
             TabKind::Code {
@@ -903,6 +919,15 @@ impl Tab {
             if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
                 self.title = name.to_string();
             }
+        }
+        // A preview of what the file no longer is would have no button, nor any
+        // command, left to close it.
+        if !self.is_markdown() {
+            self.markdown_preview = None;
+        }
+        #[cfg(feature = "svg")]
+        if !self.is_svg() {
+            self.svg_preview = None;
         }
     }
 }

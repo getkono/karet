@@ -121,6 +121,18 @@ the subset — not on the arrival of an HTML engine.
 Not affected: the image tab, PDF pages, and the notebook and DOCX previews (whose
 converters already reduce embedded images to placeholders).
 
+## SVG preview
+
+The [preview](file-formats.md#svg-preview) draws a static picture of the document being
+edited. Deliberately not built:
+
+- **External references.** A file or URL the document names is never read or fetched, for
+  the reason the Markdown preview fetches no [remote image](#markdown-preview): opening a
+  file must not phone home, nor read other files on a document's say-so.
+- **Scripts, animation and interaction.** The picture is one still frame.
+- **SVG images inside a Markdown preview** stay chips, as listed above.
+- **Zoom and pan.** The picture fits its pane.
+
 ## Syntax backends
 
 Tree-sitter only. No syntect, no TextMate grammars, no dual-backend

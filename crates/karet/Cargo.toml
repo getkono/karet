@@ -24,10 +24,14 @@ path = "src/main.rs"
 # `--no-default-features` build compiles without the Gamut codec tree, `hayro`,
 # or the DOCX reader.
 [features]
-default = ["images", "pdf", "docx", "notebook", "notebook-kernels", "mermaid", "aicommit", "terminal"]
+default = ["images", "svg", "pdf", "docx", "notebook", "notebook-kernels", "mermaid", "aicommit", "terminal"]
 # Decode & render raster image files (pulls the Gamut codec stack via
 # karet-fileview's `images` feature, which implies its shared `raster` primitives).
 images = ["karet-fileview/images"]
+# Preview SVG files as pictures while editing their source (pulls the pure-Rust
+# `resvg` via karet-fileview's `svg` feature). Implies `images`, whose Kitty
+# placeholder painter shows the picture.
+svg = ["images", "karet-fileview/svg"]
 # View PDF documents: rasterize pages (pulls `hayro` via karet-pdf) and display
 # them through karet-fileview's shared terminal-image primitives (`raster`).
 pdf = ["dep:karet-pdf", "karet-fileview/raster"]

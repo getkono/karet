@@ -96,6 +96,8 @@ impl App {
     /// Delete every image the preview transmitted, before the editor exits.
     pub(super) fn release_preview_graphics(&self) {
         let output = self.preview_images.teardown();
+        #[cfg(feature = "svg")]
+        let output = output + &self.svg_rasters.teardown();
         if !output.is_empty() {
             let mut stdout = io::stdout();
             let _ = write!(stdout, "{output}");
@@ -112,6 +114,8 @@ impl App {
         // The preview's images: transmitted once, placed per cell box, deleted when
         // their pixels are dropped. Their placeholder cells were drawn with the frame.
         let preview = self.preview_images.take_output();
+        #[cfg(feature = "svg")]
+        let preview = preview + &self.svg_raster_output();
         if !preview.is_empty() {
             let _ = write!(stdout, "{preview}");
             let _ = stdout.flush();
@@ -215,7 +219,16 @@ impl App {
         phase.is_multiple_of(2)
     }
 
+    /// When graphics next need a frame that no input asks for: the graphical caret's
+    /// blink, or an SVG preview being drawn off the UI thread.
     pub(super) fn graphics_caret_next_wake(&self, now: Instant) -> Option<Duration> {
+        let caret = self.caret_blink_wake(now);
+        #[cfg(feature = "svg")]
+        let caret = caret.into_iter().chain(self.svg_raster_wake()).min();
+        caret
+    }
+
+    fn caret_blink_wake(&self, now: Instant) -> Option<Duration> {
         self.active_graphics_caret_position()?;
         let elapsed = now.saturating_duration_since(self.graphics_caret_blink_epoch);
         let interval_ms = GRAPHICS_CARET_BLINK_INTERVAL.as_millis();

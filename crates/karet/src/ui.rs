@@ -173,6 +173,8 @@ use crate::tab::ViewMode;
 /// clamps a frame depends on run beforehand in [`App::prepare_frame`], so
 /// drawing sends the backend nothing.
 pub fn draw(f: &mut Frame, app: &mut App) {
+    #[cfg(feature = "svg")]
+    app.collect_svg_rasters();
     let theme = app.theme.clone();
     let area = f.area();
     // Every hit region is collected into a local and handed over at the end rather
@@ -328,6 +330,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.last_frame = hits;
     // Every preview has looked up the images it shows: the rest may be evicted.
     app.preview_images.end_frame();
+    // And every SVG preview has said how much room it has.
+    #[cfg(feature = "svg")]
+    app.request_svg_rasters();
 }
 
 /// Draw the modal explaining why a destructive operation is delaying shutdown.
@@ -698,23 +703,30 @@ fn draw_pane_tabs(
 }
 
 fn pane_actions(tab: &Tab) -> Vec<(UiIcon, Command, bool)> {
+    let previews = |full_pane: Option<bool>| {
+        [
+            (
+                UiIcon::Preview,
+                Command::MarkdownPreviewSide,
+                full_pane.is_some(),
+            ),
+            (
+                UiIcon::PreviewFullPane,
+                Command::MarkdownPreviewFullPane,
+                full_pane == Some(true),
+            ),
+        ]
+    };
     match &tab.kind {
         TabKind::Code { .. } if tab.is_markdown() => {
-            vec![
-                (
-                    UiIcon::Preview,
-                    Command::MarkdownPreviewSide,
-                    tab.markdown_preview.is_some(),
-                ),
-                (
-                    UiIcon::PreviewFullPane,
-                    Command::MarkdownPreviewFullPane,
-                    tab.markdown_preview
-                        .as_ref()
-                        .is_some_and(|preview| preview.full_pane),
-                ),
-                (UiIcon::FormatTable, Command::FormatMarkdownTables, false),
-            ]
+            let full_pane = tab.markdown_preview.as_ref().map(|open| open.full_pane);
+            let mut actions = previews(full_pane).to_vec();
+            actions.push((UiIcon::FormatTable, Command::FormatMarkdownTables, false));
+            actions
+        },
+        #[cfg(feature = "svg")]
+        TabKind::Code { .. } if tab.is_svg() => {
+            previews(tab.svg_preview.as_ref().map(|open| open.full_pane)).to_vec()
         },
         TabKind::Code { path, .. }
             if path

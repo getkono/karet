@@ -207,6 +207,8 @@ impl App {
             click_origin: (editor::ClickSurface::Other, KeyModifiers::NONE),
             clipboard: Clipboard::new(),
             preview_images: crate::preview_images::PreviewImages::default(),
+            #[cfg(feature = "svg")]
+            svg_rasters: super::svg_preview::SvgRasters::default(),
             #[cfg(feature = "terminal")]
             terminals: crate::terminal::TerminalHost::default(),
             #[cfg(feature = "terminal")]
@@ -587,16 +589,22 @@ impl App {
         self.tabs.get(self.active).is_some_and(Tab::is_diff)
     }
 
-    /// Whether the active tab's Markdown preview fills its pane, hiding the source.
+    /// Whether the active tab's Markdown or SVG preview fills its pane, hiding the source.
     /// An open merge conflict draws its editor in place of the preview, so it takes
     /// precedence: the keys, scrolling and paste then reach the visible conflict.
     pub(super) fn full_pane_preview_active(&self) -> bool {
         self.tabs.get(self.active).is_some_and(|tab| {
-            tab.merge_conflict.is_none()
-                && tab
-                    .markdown_preview
+            let full_pane = tab
+                .markdown_preview
+                .as_ref()
+                .is_some_and(|preview| preview.full_pane);
+            #[cfg(feature = "svg")]
+            let full_pane = full_pane
+                || tab
+                    .svg_preview
                     .as_ref()
-                    .is_some_and(|preview| preview.full_pane)
+                    .is_some_and(|preview| preview.full_pane);
+            full_pane && tab.merge_conflict.is_none()
         })
     }
 
@@ -604,7 +612,7 @@ impl App {
     /// down to the coarse [`EditorTab`] the keymap layers on. Read-only scrollable
     /// views ([`EditorTab::Pager`]) scroll on the arrows; a too-large placeholder
     /// gets its own "open anyway" layer; a diff its layout/next-change keys; every
-    /// other tab is [`EditorTab::Plain`]. A code tab whose Markdown preview fills the
+    /// other tab is [`EditorTab::Plain`]. A code tab whose preview fills the
     /// pane is a pager too: its source is hidden, so typing must not edit it.
     pub(super) fn active_editor_tab(&self) -> EditorTab {
         if self.full_pane_preview_active() {

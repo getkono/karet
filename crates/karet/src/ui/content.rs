@@ -7,6 +7,8 @@ mod overview;
 mod scans;
 pub(in crate::ui) mod select;
 mod server_log;
+#[cfg(feature = "svg")]
+mod svg;
 mod swatches;
 
 /// Draw one pane's active tab into `area`. Returns the rect to reserve for a Kitty
@@ -25,6 +27,12 @@ pub(super) fn draw_pane_content(
     };
     let word_wrap = tab.word_wrap(ctx.word_wrap);
     let markdown = tab.is_markdown();
+    let previewing = tab.previewing();
+    #[cfg(feature = "svg")]
+    let svg_source = match tab.fill_caret {
+        Some(_) => svg::Source::waiting(tab.fill_error.as_deref(), tab.fill_since),
+        None => svg::Source::Loaded,
+    };
     // Written by the image/PDF render arms; stays `None` (and non-`mut`) when neither
     // media feature is compiled in.
     #[cfg(any(feature = "images", feature = "pdf"))]
@@ -56,6 +64,15 @@ pub(super) fn draw_pane_content(
         TabKind::Seam(state) => super::seam::draw_seam(f, theme, area, state, ctx.icon_style),
         TabKind::LanguageServers(view) => {
             draw_language_servers(f, theme, area, view, ctx.language_servers, hits)
+        },
+        // As with a full-pane Markdown preview below, the source gets no rect.
+        #[cfg(feature = "svg")]
+        TabKind::Code { .. }
+            if tab.merge_conflict.is_none()
+                && tab.svg_preview.as_ref().is_some_and(|p| p.full_pane) =>
+        {
+            (editor_rect, markdown_preview_rect) = (Rect::default(), area);
+            svg::draw(f, theme, area, svg_source, tab.svg_preview.as_mut());
         },
         TabKind::Code {
             path,
@@ -121,7 +138,7 @@ pub(super) fn draw_pane_content(
                 markdown_link_hits = links;
                 select_regions = vec![region];
             } else {
-                if tab.markdown_preview.is_some() && area.width >= 3 {
+                if previewing && area.width >= 3 {
                     let columns = Layout::horizontal([
                         Constraint::Percentage(50),
                         Constraint::Length(1),
@@ -288,6 +305,11 @@ pub(super) fn draw_pane_content(
                         draw_editor_preview(f, ctx, markdown_preview_rect, source, preview, hits);
                     markdown_link_hits = links;
                     select_regions = vec![region];
+                }
+                #[cfg(feature = "svg")]
+                {
+                    let preview = tab.svg_preview.as_mut();
+                    svg::draw(f, theme, markdown_preview_rect, svg_source, preview);
                 }
             }
         },
