@@ -4,7 +4,7 @@
 # hooks and tasks below need. The Rust toolchains themselves are provided by
 # rustup and float on the latest releases: stable via rust-toolchain.toml
 # (which rustup applies to every cargo call) and, for rustfmt only, `nightly`
-# (the format tasks below run `cargo +nightly`; hk.pkl and CI go through them).
+# (the format tasks below run `cargo +nightly`; hk.pkl goes through them).
 [tools]
 hk = "latest"                  # git hooks manager (reads hk.pkl)
 pkl = "latest"                 # config language hk.pkl is written in
@@ -413,7 +413,7 @@ run = [
 ]
 
 [tasks.coverage]
-description = "Generate the CI coverage artifact and print its summary"
+description = "Generate the lcov coverage report and print its summary"
 # `--failure-mode all`: skip a profile that cannot be merged (with a warning)
 # rather than fail the whole gate on it; still fail if none merges. Every test
 # has already passed by the time profiles merge, and an instrumented process
@@ -463,8 +463,11 @@ cargo +stable generate-lockfile
 cargo "+$msrv" check $args --all-targets --all-features
 '''
 
+# CI runs these gates through vibe-check.toml, not through this task: some as
+# vibe-check builtins, the rest as commands that call the tasks above. A gate
+# added here needs an entry there.
 [tasks.verify]
-description = "Run the exact quality gate shared by pre-push and CI"
+description = "Run the pre-push quality gate (CI runs the same gates through vibe-check.toml)"
 run = [
   "mise run file-lines",
   "mise run publish-closure",

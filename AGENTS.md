@@ -123,12 +123,17 @@ published to crates.io (everything else is `publish = false`).
 
 ## Quality
 
-The merge gate is one composite task — CI and the pre-push hook both run it, so
-they cannot drift:
+The merge gate is one composite task, which the pre-push hook runs:
 
 ```bash
 mise run verify
 ```
+
+CI (`.github/workflows/vibe-check.yml`) runs the same gates through
+[vibe-check](https://github.com/getkono/vibe-check), configured in
+`vibe-check.toml`: `format-check`, `lint`, `test` and `coverage` as vibe-check
+builtins, the rest as commands that call the mise tasks. The two lists are
+separate, so a gate added to `verify` needs an entry in `vibe-check.toml` too.
 
 `verify` = `file-lines` (800 code-line ceiling per `.rs`, via `xtask` + tokei) →
 `publish-closure` (publishable crates only depend on versioned, publishable
@@ -138,13 +143,16 @@ plain `cargo fmt` uses the wrong toolchain) → `lint` (`cargo clippy --workspac
 --all-targets --all-features -- -D warnings`) → `test` (`cargo test --workspace
 --all-features`) → `build-lean` (app/fileview builds across feature subsets, plus
 `cargo test -p karet --no-default-features` so the lean app's tests run) →
-`coverage` (`cargo llvm-cov`, uploaded, no threshold). `test` also runs the
+`coverage` (`cargo llvm-cov`, no threshold; CI uploads the report as the
+`coverage-report` artifact). `test` also runs the
 real-process language-server suite: that suite is gated on `required-features
 = ["testbed"]`, and `--all-features` turns `testbed` on, so no extra command is
 needed. The individual tasks
 (`mise run test`, `mise run lint`, `mise run format-check`, …) exist for quick
 iteration; CI additionally checks Conventional Commits (`convco`) on pull
-requests and runs `mise run feature-subsets`, which `cargo test`s the grammar,
+requests, checks the `rust-version` floors (`mise run msrv` for the published
+crates, vibe-check's `rust.msrv` for every crate) and runs
+`mise run feature-subsets`, which `cargo test`s the grammar,
 theme and blameline feature subsets `--all-features` never builds, `cargo
 check`s the headless engines without `view`, and runs `cargo clippy` on
 `karet-session`'s default and `--no-default-features` builds. It stays out of `verify`, so the
