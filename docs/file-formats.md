@@ -162,10 +162,10 @@ placeholder because Gamut does not publish those codecs. AVIF/JPEG XL/HEIC are
 not advertised yet because the published Gamut versions do not currently provide
 the pure-Rust decode path karet needs (and no C `*-sys` dependency is permitted).
 
-The **Image** and **PDF** renderers are optional, default-on Cargo features
-(`images` and `pdf` on the `karet` app; `raster`/`images` on `karet-fileview`,
-which has no `pdf` feature). Building the app with `--no-default-features` drops their heavy
-dependency trees (Gamut, `hayro`) and routes those kinds to the
+The **Image** and **PDF** renderers and the [SVG preview](#svg-preview) are optional,
+default-on Cargo features (`images`, `pdf` and `svg` on the `karet` app;
+`raster`/`images`/`svg` on `karet-fileview`, which has no `pdf` feature). Building the app with `--no-default-features` drops their heavy
+dependency trees (Gamut, `hayro`, `resvg`) and routes images and PDFs to the
 placeholder branch instead — see [binary-size.md](binary-size.md). Classification
 (`FileKind`) is unaffected; only rendering degrades.
 
@@ -181,13 +181,13 @@ placeholder.
 
 ## Markdown preview
 
-`Markdown: Toggle Preview to the Side` (`Ctrl+K V`) renders CommonMark plus GitHub
+`Markdown/SVG: Toggle Preview to the Side` (`Ctrl+K V`) renders CommonMark plus GitHub
 tables, task lists and strikethrough, with fenced code highlighted and
 [mermaid](configuration.md#markdown) diagrams drawn. Embedded HTML maps onto the same
 model through a curated subset; everything else is a deliberate non-goal recorded in
 [scope.md](scope.md#markdown-preview).
 
-`Markdown: Toggle Full-Pane Preview` (the expand button beside the eye) shows the
+`Markdown/SVG: Toggle Full-Pane Preview` (the expand button beside the eye) shows the
 preview across the whole pane, hiding the source; the arrows, Page Up/Down and
 Home/End scroll it, and the source stays scrolled to match. Neither typing nor
 pasting edits the hidden source, but `Ctrl+S` still saves it. An open merge conflict
@@ -228,6 +228,35 @@ back, least recently shown first. Every other image — among text, in a table, 
 its alt text and linking to it, led by the image glyph of the configured icon style.
 Ctrl/Cmd-click an image to open it in the image tab. Without the `images` feature every
 image is a chip.
+
+## SVG preview
+
+An `.svg` file opens as text, and the two Markdown preview commands above (`Ctrl+K V`,
+and the same two buttons in the tab strip) show it as a picture beside its source or
+across the whole pane. The picture is the buffer as it stands, saved or not. It is drawn
+by the pure-Rust [`resvg`](https://github.com/linebender/resvg) off the UI thread and at
+the size of the pane, so it is as sharp as the terminal allows, up to 4,000,000 pixels
+(2000×2000, say). A picture that covers more is drawn at that many and enlarged to fit.
+
+- It fills the pane in its own proportions, on a white page as in a browser.
+- While the source is not valid SVG, the last good picture stays up and the parser's
+  error shows below it.
+- On a Kitty terminal it is drawn through unicode placeholders; elsewhere it is truecolor
+  half-blocks, two pixels a cell. Which terminals are which is as for Markdown images,
+  above.
+- Text is set in the fonts installed where karet's window runs.
+- Nothing outside the document is read or fetched: an `<image>` naming a file or a URL is
+  left out of the picture, while one embedded as a `data:` URL is drawn, up to 4096×4096
+  pixels of them in total. Scripts and animation do not run.
+- A document that would crash the renderer is refused as invalid source is, with the
+  reason below the last good picture: a curve reaching more than 131,072 pixels from the
+  picture's corner at the size it is drawn (a straight-edged shape, 16,777,216), a
+  pattern whose tile is more than 4096×4096 pixels there (often a missing
+  `patternUnits="userSpaceOnUse"`), or layers, masks and filters that would hold more
+  than 1 GiB of pixels at once.
+
+Without the `svg` feature an SVG file is text only. An SVG inside a Markdown document is
+still a chip.
 
 ## Planned / not yet supported
 

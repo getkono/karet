@@ -122,9 +122,9 @@ pub enum Command {
     DismissNotification,
     /// Dismiss all notifications.
     DismissAllNotifications,
-    /// Open a rendered preview of the active Markdown file in a pane to the right.
+    /// Open or close a rendered preview of the active Markdown or SVG file beside it.
     MarkdownPreviewSide,
-    /// Show the active Markdown file's rendered preview across its whole pane, or
+    /// Show the active Markdown or SVG file's rendered preview across its whole pane, or
     /// return a full-pane preview to the side-by-side split.
     MarkdownPreviewFullPane,
     /// Align every GFM table in the active Markdown document.
@@ -903,8 +903,8 @@ impl Command {
             Self::RunTask => "Tasks: Run Task",
             Self::DismissNotification => "Notifications: Dismiss",
             Self::DismissAllNotifications => "Notifications: Dismiss All",
-            Self::MarkdownPreviewSide => "Markdown: Toggle Preview to the Side",
-            Self::MarkdownPreviewFullPane => "Markdown: Toggle Full-Pane Preview",
+            Self::MarkdownPreviewSide => "Markdown/SVG: Toggle Preview to the Side",
+            Self::MarkdownPreviewFullPane => "Markdown/SVG: Toggle Full-Pane Preview",
             Self::FormatMarkdownTables => "Markdown: Format Tables",
             Self::LatexBuildPreview => "LaTeX: Build and Open PDF Preview",
             Self::SplitRight => "View: Split Editor Right",

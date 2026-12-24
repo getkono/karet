@@ -8,6 +8,11 @@ Cargo features so a build can drop their dependency trees (issue #23):
   standalone `raster` feature pulls no codec library. Gamut fully replaces the
   app's direct `image` dependency; `hayro` currently brings its own transitive
   `image` dependency when `pdf` is enabled.
+- **`svg`** pulls the pure-Rust [`resvg`](https://crates.io/crates/resvg) to preview
+  SVG files: its parser (`usvg`), rasterizer (`tiny-skia`), text stack (`fontdb`,
+  `harfrust`, `skrifa`) and decoders for the images a document embeds. Fonts are read
+  from the system by `fontdb` itself, with no system library. It implies `images`, whose
+  Kitty painter shows the picture.
 - **`pdf`** pulls [`karet-pdf`] → [`hayro`], a pure-Rust PDF interpreter/renderer
   (`hayro_interpret`, `hayro_syntax`, `vello_cpu`, and the `skrifa`/`read-fonts`
   font stack).
@@ -36,8 +41,8 @@ Cargo features so a build can drop their dependency trees (issue #23):
 All are **on by default**, so the shipped binary is unchanged. A
 `--no-default-features` build compiles them all out; a disabled file type falls
 through to the existing placeholder ("Image preview unavailable" / "PDF
-document" / "DOCX rendering is not available yet"). See `mise run build-lean`,
-which `mise run verify` runs.
+document" / "DOCX rendering is not available yet"), and an SVG file stays text.
+See `mise run build-lean`, which `mise run verify` runs.
 
 ## The `mermaid` feature
 

@@ -26,6 +26,24 @@ impl Tab {
             .is_some_and(|file_type| file_type.name() == "Markdown")
     }
 
+    /// Whether this is a code tab editing an SVG document.
+    #[cfg(feature = "svg")]
+    #[must_use]
+    pub(crate) fn is_svg(&self) -> bool {
+        self.file_type()
+            .is_some_and(|file_type| file_type.name() == "SVG")
+    }
+
+    /// Whether a rendered preview of this tab's document is open in its view.
+    #[must_use]
+    pub(crate) fn previewing(&self) -> bool {
+        #[cfg(feature = "svg")]
+        if self.svg_preview.is_some() {
+            return true;
+        }
+        self.markdown_preview.is_some()
+    }
+
     /// Whether this tab soft-wraps long lines: the configured `override_` when
     /// there is one, else the default its file type carries (only a code tab
     /// has one).

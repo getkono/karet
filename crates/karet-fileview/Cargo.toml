@@ -20,6 +20,9 @@ raster = ["dep:base64", "dep:flate2"]
 # Decode & render raster image FILES through Gamut. The codec stays absent from
 # raster-only consumers.
 images = ["raster", "dep:gamut", "dep:thiserror"]
+# Rasterize SVG source to the shared RGBA image through resvg. Independent of
+# `images`: neither codec tree is pulled for the other.
+svg = ["raster", "dep:resvg", "dep:thiserror"]
 
 [dependencies]
 karet-core.workspace = true
@@ -29,7 +32,8 @@ ratatui.workspace = true
 gamut = { workspace = true, optional = true }  # pure-Rust PNG/JPEG/WebP/TIFF decoding (behind `images`)
 base64 = { workspace = true, optional = true }  # Kitty graphics protocol payload encoding (behind `raster`)
 flate2 = { workspace = true, optional = true }  # zlib-compressed Kitty transmission, pure-Rust miniz_oxide backend (behind `raster`)
-thiserror = { workspace = true, optional = true }  # ImageError (behind `images`)
+resvg = { workspace = true, optional = true }  # pure-Rust SVG parsing + rasterization (behind `svg`)
+thiserror = { workspace = true, optional = true }  # ImageError / SvgError (behind `images` / `svg`)
 
 [lints]
 workspace = true

@@ -159,20 +159,20 @@ impl App {
         self.reconcile_open_docs();
     }
 
-    /// Toggle a rendered preview inside the active Markdown editor view.
+    /// Toggle a rendered preview inside the active Markdown or SVG editor view.
     ///
     /// The preview is view-local state: it does not create another tab, pane, or
     /// session-document reference. The source editor retains keyboard focus.
     pub(super) fn open_markdown_preview_side(&mut self) {
+        #[cfg(feature = "svg")]
+        if self.toggle_svg_preview(false) {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
         if !tab.is_markdown() {
-            self.notify(
-                Report::Refusal,
-                NotificationKind::System,
-                "markdown preview: not a Markdown file",
-            );
+            self.refuse_preview();
             return;
         }
         tab.markdown_preview = tab
@@ -183,19 +183,19 @@ impl App {
         self.keyboard.focus_editor();
     }
 
-    /// Toggle the active Markdown tab's preview between filling the whole pane and
+    /// Toggle the active Markdown or SVG tab's preview between filling the whole pane and
     /// sharing it with the source. With no preview open, this opens one already
     /// filling the pane; the side toggle still closes the preview from either layout.
     pub(super) fn toggle_markdown_preview_full_pane(&mut self) {
+        #[cfg(feature = "svg")]
+        if self.toggle_svg_preview(true) {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
         if !tab.is_markdown() {
-            self.notify(
-                Report::Refusal,
-                NotificationKind::System,
-                "markdown preview: not a Markdown file",
-            );
+            self.refuse_preview();
             return;
         }
         match tab.markdown_preview.as_mut() {
@@ -208,6 +208,16 @@ impl App {
             },
         }
         self.keyboard.focus_editor();
+    }
+
+    /// Say that the active tab holds nothing a preview can render.
+    fn refuse_preview(&mut self) {
+        let message = if cfg!(feature = "svg") {
+            "preview: not a Markdown or SVG file"
+        } else {
+            "preview: this build previews only Markdown files"
+        };
+        self.notify(Report::Refusal, NotificationKind::System, message);
     }
 
     /// Split the focused pane in `dir` via the keyboard, opening a second view of the

@@ -211,6 +211,10 @@ gamut         = { version = "0.3.1", default-features = false, features = ["png"
 # dependency covers load + render. `embed-fonts`/`embed-cmaps` (on by default) ship
 # the 14 standard PDF fonts + 61 predefined cmaps so text renders out of the box.
 hayro         = "0.7.1"
+# SVG rasterization (karet-fileview's `svg`). `resvg` is pure Rust end to end: it
+# reads the installed fonts itself, through no system library. Left off: `svgz`, since
+# karet previews the text being edited, which is never gzipped.
+resvg         = { version = "0.51.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 # CBOR (binary serialization) — decode/encode backing karet-cbor's textual layer
 ciborium      = "0.2.2"
 # DOCX (karet-docx) — a `.docx` is a ZIP of XML, so we hand-roll a minimal reader

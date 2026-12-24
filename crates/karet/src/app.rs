@@ -69,6 +69,8 @@ mod spellcheck;
 mod spelling;
 mod startup;
 mod state;
+#[cfg(feature = "svg")]
+pub(crate) mod svg_preview;
 mod syntax_select;
 mod tabs;
 mod tasks;
@@ -493,6 +495,9 @@ pub struct App {
     clipboard: Clipboard,
     /// Local images the markdown preview paints, decoded off the UI thread.
     pub(crate) preview_images: crate::preview_images::PreviewImages,
+    /// The pictures a Kitty terminal holds for SVG previews.
+    #[cfg(feature = "svg")]
+    svg_rasters: svg_preview::SvgRasters,
     /// Starts integrated terminals and owns the channel their output and exit
     /// notices arrive on (taken by the UI loop).
     #[cfg(feature = "terminal")]
