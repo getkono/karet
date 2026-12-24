@@ -151,7 +151,7 @@ needed. The individual tasks
 (`mise run test`, `mise run lint`, `mise run format-check`, …) exist for quick
 iteration; CI additionally checks Conventional Commits (`convco`) on pull
 requests, checks the `rust-version` floors (`mise run msrv` for the published
-crates, `repo.command.msrv-workspace` for every crate) and runs
+crates, vibe-check's `rust.msrv` builtin for every crate) and runs
 `mise run feature-subsets`, which `cargo test`s the grammar,
 theme and blameline feature subsets `--all-features` never builds, `cargo
 check`s the headless engines without `view`, and runs `cargo clippy` on
