@@ -105,6 +105,20 @@ pub enum DocumentCommand {
         /// The document's new file path.
         path: PathBuf,
     },
+    /// Choose how an open document is indented from here on, without rewriting
+    /// what it already holds. The choice outranks EditorConfig and the settings,
+    /// survives a reload of either, and lasts until the document closes.
+    ///
+    /// Answered by [`Event::DocumentSettingsChanged`] with the settings then in
+    /// effect, whether or not they moved.
+    SetIndentation {
+        /// The target document.
+        doc: DocumentId,
+        /// The indentation to use, or `None` to detect it from the document's
+        /// current text as opening it does -- which falls back to EditorConfig
+        /// and the settings when the text shows none.
+        indentation: Option<Indentation>,
+    },
     /// Undo the most recent edit group on a document.
     Undo {
         /// The target document.

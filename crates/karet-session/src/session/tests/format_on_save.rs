@@ -74,6 +74,51 @@
         Ok(())
     }
 
+    /// Issue #855: saving a four-space `Cargo.toml` rewrote it to two. The
+    /// formatter still formats (`x=1`), at the file's own indentation, whatever
+    /// EditorConfig says, and at the one chosen since.
+    #[cfg(feature = "toml-format")]
+    #[test]
+    fn the_builtin_toml_formatter_keeps_the_files_indentation() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Cargo.toml");
+        std::fs::write(
+            dir.path().join(".editorconfig"),
+            "root = true\n[*]\nindent_size = 2\n",
+        )?;
+        // The comment keeps the formatter from joining the lines.
+        std::fs::write(&path, "x=1\na = [\n    # one\n    1,\n]\n")?;
+        let (mut session, doc, mut events) =
+            format_on_save_session(&path).ok_or("the document never opened")?;
+        session.handle(RequestId(2), DocumentCommand::Save {
+                doc,
+                cause: SaveCause::Manual,
+            });
+        assert!(saved(&mut events));
+        assert_eq!(
+            std::fs::read_to_string(&path)?,
+            "x = 1\na = [\n    # one\n    1,\n]\n"
+        );
+
+        session.handle(
+            RequestId(3),
+            DocumentCommand::SetIndentation {
+                doc,
+                indentation: Some(crate::api::Indentation::Tabs),
+            },
+        );
+        session.handle(RequestId(4), DocumentCommand::Save {
+                doc,
+                cause: SaveCause::Manual,
+            });
+        assert!(saved(&mut events));
+        assert_eq!(
+            std::fs::read_to_string(&path)?,
+            "x = 1\na = [\n\t# one\n\t1,\n]\n"
+        );
+        Ok(())
+    }
+
     #[cfg(feature = "toml-format")]
     #[test]
     fn language_override_can_disable_format_on_save() -> TestResult {

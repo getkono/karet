@@ -135,6 +135,38 @@
         Ok(())
     }
 
+    /// An EditorConfig edit reaches an open document's other settings, but not
+    /// the indentation the file showed when it opened (#855).
+    #[test]
+    fn an_editorconfig_change_leaves_the_files_own_indentation() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let editorconfig = dir.path().join(".editorconfig");
+        let file = dir.path().join("a.txt");
+        std::fs::write(&editorconfig, "root = true\n")?;
+        std::fs::write(&file, "f {\n  g\n}\n")?;
+        let (mut session, mut events, _snaps) = Session::new(SessionConfig::default());
+        let doc = open_for_reload(&mut session, &mut events, &file).ok_or("no Opened event")?;
+        drain_events(&mut events);
+
+        std::fs::write(
+            &editorconfig,
+            "root = true\n\n[*]\nindent_size = 8\ninsert_final_newline = false\n",
+        )?;
+        session.handle_fs_event(karet_watch::FsEvent {
+            kind: karet_watch::FsEventKind::Modified,
+            paths: vec![editorconfig],
+        });
+
+        let emitted = drain_events(&mut events);
+        let settings = settings_change(&emitted, doc);
+        assert_eq!(
+            settings.map(|s| (s.indentation(), s.insert_final_newline)),
+            Some((crate::api::Indentation::Spaces(2), false)),
+            "{emitted:?}"
+        );
+        Ok(())
+    }
+
     /// The paths of every `KeymapChanged` in `events`, in order.
     fn keymap_changes(events: &[Event]) -> Vec<Vec<PathBuf>> {
         events
@@ -405,5 +437,202 @@
         let stored = session.store.docs.get(&doc).ok_or("document not stored")?;
         assert_eq!(stored.language_selector, Some("toml"));
         assert_eq!(stored.file_type.config_selector(), Some("toml"));
+        Ok(())
+    }
+
+    /// The indentation and tab stop `path` opens with under `config`.
+    fn opened_indentation(
+        path: &Path,
+        config: crate::config::LoadedConfig,
+    ) -> Option<(Indentation, u16)> {
+        let (mut session, mut events, _snaps) = Session::new(SessionConfig {
+            loaded_config: config,
+            ..SessionConfig::default()
+        });
+        session.handle(
+            RequestId(1),
+            DocumentCommand::Open {
+                path: path.to_path_buf(),
+                language: None,
+            },
+        );
+        let doc = opened_doc(&mut events)?;
+        let settings = session.store.docs.get(&doc)?.settings;
+        Some((settings.indentation(), settings.tab_width))
+    }
+
+    /// Settings with `tabSize` 8, over which every other layer is told apart.
+    fn tab_size_8() -> crate::config::LoadedConfig {
+        let mut settings = crate::config::Settings::default();
+        settings.editor.tab_size = 8;
+        crate::config::LoadedConfig::from_settings(settings)
+    }
+
+    /// The order issue #855 asks for: the file's own indentation, then
+    /// EditorConfig, then karet's settings, then the format's default.
+    #[test]
+    fn a_files_own_indentation_outranks_editorconfig_settings_and_the_format() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let editorconfig = dir.path().join(".editorconfig");
+        let indented = dir.path().join("indented.toml");
+        let flat = dir.path().join("flat.toml");
+        let tabbed = dir.path().join("tabbed.toml");
+        std::fs::write(&indented, "a = [\n    1,\n]\n")?;
+        std::fs::write(&flat, "a = 1\n")?;
+        std::fs::write(&tabbed, "a = [\n\t1,\n]\n")?;
+
+        std::fs::write(&editorconfig, "root = true\n[*]\nindent_size = 3\n")?;
+        let spaces = |size| Some((Indentation::Spaces(size), size));
+        assert_eq!(opened_indentation(&indented, tab_size_8()), spaces(4));
+        assert_eq!(opened_indentation(&flat, tab_size_8()), spaces(3));
+        // A tab does not say how wide it is, so the configured stop stands.
+        assert_eq!(
+            opened_indentation(&tabbed, tab_size_8()),
+            Some((Indentation::Tabs, 3))
+        );
+
+        std::fs::write(&editorconfig, "root = true\n")?;
+        assert_eq!(opened_indentation(&flat, tab_size_8()), spaces(8));
+        let unset = crate::config::LoadedConfig::default;
+        assert_eq!(opened_indentation(&flat, unset()), spaces(2));
+        assert_eq!(opened_indentation(&indented, unset()), spaces(4));
+
+        // Only TOML has a default of its own.
+        let text = dir.path().join("flat.txt");
+        std::fs::write(&text, "a\n")?;
+        assert_eq!(opened_indentation(&text, unset()), spaces(4));
+        Ok(())
+    }
+
+    /// `tabSize: 4` written out is a setting like any other, though it equals
+    /// the default, and so is one under the format's own selector.
+    #[test]
+    fn a_setting_equal_to_the_default_still_outranks_the_formats() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join(".editorconfig"), "root = true\n")?;
+        let file = dir.path().join("a.toml");
+        std::fs::write(&file, "a = 1\n")?;
+        let layer = dir.path().join("setting.jsonc");
+        for body in [
+            r#"{ "editor": { "tabSize": 4 } }"#,
+            r#"{ "editor": { "[toml]": { "tabSize": 4 } } }"#,
+        ] {
+            std::fs::write(&layer, body)?;
+            let loaded = crate::config::load::load_layer_reports(
+                crate::config::load::ordered_layers(None, None, Some(layer.clone())),
+            );
+            assert_eq!(
+                opened_indentation(&file, loaded),
+                Some((Indentation::Spaces(4), 4)),
+                "{body}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_tab_stop_set_apart_from_the_indent_survives_detection() -> TestResult {
+        let (dir, path) = write_temp("a.c", "f {\n  g\n}\n").ok_or("temp file not written")?;
+        std::fs::write(
+            dir.path().join(".editorconfig"),
+            "root = true\n[*]\nindent_size = 4\ntab_width = 8\n",
+        )?;
+        assert_eq!(
+            opened_indentation(&path, crate::config::LoadedConfig::default()),
+            Some((Indentation::Spaces(2), 8))
+        );
+        Ok(())
+    }
+
+    /// Send `SetIndentation` as `id`, and return the settings that answer it.
+    fn choose_indentation(
+        session: &mut Session,
+        events: &mut EventRx,
+        id: u64,
+        doc: DocumentId,
+        indentation: Option<Indentation>,
+    ) -> Option<crate::api::DocumentSettings> {
+        while events.try_recv().is_some() {}
+        session.handle(
+            RequestId(id),
+            DocumentCommand::SetIndentation { doc, indentation },
+        );
+        std::iter::from_fn(|| events.try_recv()).find_map(|(answered, event)| match event {
+            Event::DocumentSettingsChanged { settings, .. } if answered == Some(RequestId(id)) => {
+                Some(settings)
+            },
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn choosing_an_indentation_keeps_the_text_and_outlasts_a_reload() -> TestResult {
+        let text = "f {\n    g\n}\n";
+        let (dir, path) = write_temp("a.txt", text).ok_or("temp file not written")?;
+        let editorconfig = dir.path().join(".editorconfig");
+        std::fs::write(&editorconfig, "root = true\n")?;
+        let (mut session, mut events, _snaps) = Session::new(SessionConfig::default());
+        session.handle(
+            RequestId(1),
+            DocumentCommand::Open {
+                path,
+                language: None,
+            },
+        );
+        let doc = opened_doc(&mut events).ok_or("no Opened event")?;
+
+        let chosen = choose_indentation(&mut session, &mut events, 2, doc, Some(Indentation::Tabs))
+            .ok_or("the choice was not answered")?;
+        assert_eq!(chosen.indentation(), Indentation::Tabs);
+        assert_eq!(chosen.indent_unit(), "\t");
+        // Asked for what is already in effect, it is still answered.
+        let again = choose_indentation(&mut session, &mut events, 3, doc, Some(Indentation::Tabs));
+        assert_eq!(again, Some(chosen));
+        assert!(session.document(doc).is_some_and(|view| {
+            view.buffer().text() == text && !view.buffer().is_dirty()
+        }));
+
+        std::fs::write(&editorconfig, "root = true\n[*]\nindent_size = 2\n")?;
+        session.refresh_document_settings(&[doc]);
+        let current = session.store.docs.get(&doc).map(|doc| doc.settings.indentation());
+        assert_eq!(current, Some(Indentation::Tabs));
+
+        // Back to what the text shows.
+        let detected = choose_indentation(&mut session, &mut events, 4, doc, None);
+        assert_eq!(
+            detected.map(crate::api::DocumentSettings::indentation),
+            Some(Indentation::Spaces(4))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_indentation_out_of_range_is_narrowed_and_an_unknown_document_reported() -> TestResult {
+        let (_dir, path) = write_temp("a.txt", "a\n").ok_or("temp file not written")?;
+        let (mut session, mut events, _snaps) = Session::new(SessionConfig::default());
+        session.handle(
+            RequestId(1),
+            DocumentCommand::Open {
+                path,
+                language: None,
+            },
+        );
+        let doc = opened_doc(&mut events).ok_or("no Opened event")?;
+        for (asked, used) in [(0, 1), (u16::MAX, Indentation::MAX_SPACES)] {
+            let asked = Some(Indentation::Spaces(asked));
+            let answer = choose_indentation(&mut session, &mut events, 2, doc, asked);
+            assert_eq!(answer.map(|settings| settings.indent_size), Some(used));
+        }
+
+        let unknown = DocumentId(404);
+        assert_eq!(choose_indentation(&mut session, &mut events, 3, unknown, None), None);
+        session.handle(
+            RequestId(4),
+            DocumentCommand::SetIndentation { doc: unknown, indentation: None },
+        );
+        assert!(matches!(
+            events.try_recv(),
+            Some((Some(RequestId(4)), Event::Notification { .. }))
+        ));
         Ok(())
     }

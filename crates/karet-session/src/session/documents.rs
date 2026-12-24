@@ -131,8 +131,13 @@ impl Session {
             lsp_id: lsp_language_id,
         } = detected;
         let language_selector = detected.selector();
-        let (document_settings, editorconfig_error) =
-            resolve_document_settings(&path, Some(file_type), self.config.settings());
+        let indentation = Indentation::detect(&buffer.text());
+        let (document_settings, editorconfig_error) = resolve_document_settings(
+            &path,
+            Some(file_type),
+            &self.config.loaded_config,
+            indentation,
+        );
         apply_serialization_settings(&mut buffer, document_settings);
         if must_create {
             // No file, so no history of it to restore.
@@ -162,6 +167,7 @@ impl Session {
             buffer,
             format,
             must_create,
+            indentation,
             settings: document_settings,
             syntax: SyntaxState::default(),
             spell_diagnostics: Vec::new(),
@@ -362,9 +368,10 @@ impl Session {
     /// guessing: a formatter that honours `FormattingOptions` reindents the
     /// whole file to whatever the request says, so a constant here would undo
     /// the user's indentation on every save. Read from the document's own
-    /// resolved settings -- the layer `.editorconfig` lands on, and the one the
-    /// editor itself types by -- because telling a formatter something the
-    /// buffer does not believe is how a save comes to fight its project.
+    /// resolved settings -- the layer the file's detected indentation and
+    /// `.editorconfig` land on, and the one the editor itself types by --
+    /// because telling a formatter something the buffer does not believe is how
+    /// a save comes to fight its project.
     /// `tabSize` is a width in columns either way: the indent step when that is
     /// spaces, the tab stop when it is not.
     pub(super) fn formatting_ask(
@@ -404,8 +411,11 @@ impl Session {
         {
             let doc = self.store.docs.get(&doc_id)?;
             if self.has_builtin_formatter(doc)
-                && let Some(formatted) =
-                    crate::toml_format::format_toml(&doc.buffer.text(), &self.config.roots)
+                && let Some(formatted) = crate::toml_format::format_toml(
+                    &doc.buffer.text(),
+                    &self.config.roots,
+                    &doc.settings.indent_unit(),
+                )
             {
                 return Some(whole_document_change(doc, formatted).edits);
             }
