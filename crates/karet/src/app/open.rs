@@ -172,14 +172,21 @@ impl App {
     /// to classify the path, and the answer marks the tab once it arrives. It is
     /// deliberately not tracked as pending: the tab waits on nothing else it says.
     pub(super) fn identify_tab(&mut self, tab: &mut crate::tab::Tab) {
-        let Some(path) = tab.path().map(|path| self.root.join(path)) else {
-            return;
-        };
+        if let Some(path) = tab.path() {
+            tab.is_symlink = self.look_up_symlink(path);
+        }
+    }
+
+    /// Whether the workspace file `path` is a symlink, as far as is known at once:
+    /// a remote workspace is asked, and `false` stands until its answer marks the
+    /// tabs on the path.
+    pub(super) fn look_up_symlink(&mut self, path: &Path) -> bool {
+        let path = self.root.join(path);
         if self.workspace_remote {
             self.ask_symlink(path);
-        } else {
-            tab.is_symlink = local_symlink(&path);
+            return false;
         }
+        local_symlink(&path)
     }
 
     /// Ask a remote workspace whether `path` is a symlink.

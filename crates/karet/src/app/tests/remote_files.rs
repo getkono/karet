@@ -511,6 +511,122 @@ fn a_diff_tab_is_marked_by_the_backend() {
     assert!(app.tabs[app.active].is_symlink);
 }
 
+/// Stepping re-targets the diff tab in place, so the last file's mark goes with it.
+#[test]
+fn a_diff_tab_stepped_to_another_file_is_marked_for_that_file() {
+    let (mut app, backend) = recording_app();
+    app.scm.changes = vec![
+        change("a.rs", StatusKind::Modified),
+        change("b.rs", StatusKind::Modified),
+    ];
+    app.sidebar_panel = SidebarPanel::SourceControl;
+    app.dispatch(Command::SidebarActivate);
+    let first = last_classification(&backend).map(|(id, _)| id);
+    answer_symlink(&mut app, first, &Path::new(ROOT).join("a.rs"), true);
+    assert!(app.tabs[app.active].is_symlink);
+
+    app.dispatch(Command::NextChangedFile);
+
+    assert!(
+        !app.tabs[app.active].is_symlink,
+        "that was the other file's"
+    );
+    let path = Path::new(ROOT).join("b.rs");
+    let asked = last_classification(&backend);
+    assert_eq!(asked.as_ref().map(|(_, asked)| asked), Some(&path));
+    answer_symlink(&mut app, asked.map(|(id, _)| id), &path, true);
+    assert!(app.tabs[app.active].is_symlink);
+}
+
+/// Beside the workspace the disk marks each file as the diff tab steps to it.
+#[cfg(unix)]
+#[test]
+fn a_local_diff_tab_is_marked_from_the_disk_as_it_steps() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "x\n")?;
+    std::os::unix::fs::symlink("a.rs", dir.path().join("b.rs"))?;
+    let mut app = app_at(dir.path().to_path_buf());
+    app.scm.changes = vec![
+        change("a.rs", StatusKind::Modified),
+        change("b.rs", StatusKind::Modified),
+    ];
+    app.sidebar_panel = SidebarPanel::SourceControl;
+    app.dispatch(Command::SidebarActivate);
+    assert!(!app.tabs[app.active].is_symlink);
+
+    app.dispatch(Command::NextChangedFile);
+    assert!(app.tabs[app.active].is_symlink);
+    app.dispatch(Command::PrevChangedFile);
+    assert!(!app.tabs[app.active].is_symlink);
+    Ok(())
+}
+
+/// Nothing classifies a document or a conversion again once it is opened past the
+/// guard, so the placeholder's mark is all the new tab has to go on.
+#[test]
+fn a_link_opened_anyway_stays_marked() {
+    let too_large = |app: &App| {
+        matches!(
+            app.tabs[app.active].kind,
+            TabKind::Placeholder {
+                kind: FileKind::TooLarge { .. },
+                ..
+            }
+        )
+    };
+    for name in ["alias.rs", "alias.docx"] {
+        let mut app = remote_app();
+        let path = Path::new(ROOT).join(name);
+        app.open_path(&path);
+        let id = app.classification_in_flight(&path);
+        let len = karet_filetype::SIZE_GUARD + 1;
+        app.on_backend_event(
+            id,
+            SessionEvent::PathClassified {
+                path: path.clone(),
+                result: Ok(karet_session::api::PathClass {
+                    kind: FileKind::TooLarge { len },
+                    len,
+                    head: Vec::new(),
+                    is_symlink: true,
+                }),
+            },
+        );
+        assert!(too_large(&app), "{name}");
+        assert!(app.tabs[app.active].is_symlink, "{name}");
+
+        app.dispatch(Command::OpenAnyway);
+
+        assert!(!too_large(&app), "{name}");
+        assert!(app.tabs[app.active].is_symlink, "{name}");
+    }
+}
+
+/// The size guard's own stat, beside the workspace, replaces a text tab in place.
+#[cfg(unix)]
+#[test]
+fn a_link_the_local_size_guard_stops_stays_marked() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::File::create(dir.path().join("big.txt"))?.set_len(karet_filetype::SIZE_GUARD + 1)?;
+    let link = dir.path().join("alias.txt");
+    std::os::unix::fs::symlink("big.txt", &link)?;
+    let mut app = app_at(dir.path().to_path_buf());
+    let mut tab = Tab::open(&link);
+    tab.is_symlink = true;
+
+    app.push_tab(tab);
+
+    assert!(matches!(
+        app.tabs[app.active].kind,
+        TabKind::Placeholder {
+            kind: FileKind::TooLarge { .. },
+            ..
+        }
+    ));
+    assert!(app.tabs[app.active].is_symlink);
+    Ok(())
+}
+
 /// Nor does anything classify a document the backend opened to edit it.
 #[test]
 fn a_document_a_workspace_edit_opened_is_marked_by_the_backend() {
