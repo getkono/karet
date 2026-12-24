@@ -280,10 +280,16 @@ impl Canvas {
                 (holds.height().ceil() as u32).checked_add(4)?,
             )?;
             let placed = whole.intersect(&IntRect::from_xywh(0, 0, self.width, self.height)?)?;
-            Some((placed, (holds.x(), holds.y())))
+            // The renderer takes the bounds through floats here as well, which moves edges
+            // past 2^24.
+            let within = Self {
+                filter_bounds: self.filter_bounds.to_rect().round_out()?,
+                ..*self
+            };
+            Some((within, placed, (holds.x(), holds.y())))
         };
         place()
-            .map(|(placed, start)| self.layer_at(placed, start, transform))
+            .map(|(within, placed, start)| within.layer_at(placed, start, transform))
             .transpose()
     }
 
@@ -848,6 +854,15 @@ mod tests {
         assert!(refusal(&near_miss("4245.2", layer), 1000).is_none());
     }
 
+    /// Undoing the flat skew puts the bounds past 2^24, where the renderer rounds them to
+    /// what an `f32` holds at every layer, filtered or not. That brought the region back
+    /// within them, asking for 4 TB.
+    #[test]
+    fn filter_bounds_are_rounded_at_a_layer_without_filters() {
+        let source = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="o" filterUnits="userSpaceOnUse" x="-30" y="-30" width="200" height="200"><feOffset dx="1"/></filter><filter id="f" filterUnits="userSpaceOnUse" x="41990637.5" y="-30.436" width="50" height="50"><feOffset dx="1"/></filter><pattern id="p" patternUnits="userSpaceOnUse" width="1000000" height="1000000"><rect width="5" height="5"/></pattern><g transform="matrix(1 0 1 4.763e-6 0 0)" filter="url(#o)"><rect x="26.08" y="21.16" width="31.89" height="3.86"/><g opacity="0.5"><rect x="-18.26" y="5.53" width="2.82" height="15.48"/><g transform="translate(4.452 -5.130)" filter="url(#f)"><rect x="4000" width="50" height="50" fill="url(#p)"/></g></g></g></svg>"##;
+        assert!(matches!(refusal(source, 100), Some(SvgError::TooFar)));
+    }
+
     #[test]
     fn a_shape_reaching_past_the_picture_is_still_drawn() {
         // A backdrop far larger than the page, and a circle through its middle.
@@ -934,5 +949,31 @@ mod tests {
             refusal(source, 100),
             Some(SvgError::TooMuchMemory)
         ));
+    }
+
+    /// An `feImage` moved 1000 pixels to the left shows a filtered group that the check,
+    /// which does not know of the move, has far past the bounds of its filter. Each of
+    /// these asked for 4 TB: the group by itself, on a layer, and in a nested document.
+    #[test]
+    fn a_filtered_group_in_a_filters_image_is_checked_wherever_it_is() {
+        let definitions = r##"<pattern id="p" patternUnits="userSpaceOnUse" width="1000000" height="1000000"><rect width="5" height="5"/></pattern><filter id="i" filterUnits="userSpaceOnUse" x="1010" y="0" width="50" height="50"><feOffset dx="1"/></filter>"##;
+        let group =
+            r##"<g filter="url(#i)"><rect x="1010" width="50" height="50" fill="url(#p)"/></g>"##;
+        let layer = format!(
+            r##"<filter id="w" filterUnits="userSpaceOnUse" x="900" y="0" width="200" height="90"><feOffset dx="1"/></filter><g filter="url(#w)">{group}</g>"##
+        );
+        let nested = nested_image(&format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="100">{definitions}{group}</svg>"#
+        ))
+        .replace(r#"width="10" height="10""#, r#"width="2000" height="100""#);
+        for shown in [group, &layer, &nested] {
+            let source = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{definitions}<defs><g id="g">{shown}<rect x="5" y="5" width="60" height="60"/></g></defs><filter id="f" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><feImage href="#g" x="-1000" y="0" width="2000" height="90"/></filter><rect width="50" height="50" filter="url(#f)"/></svg>"##
+            );
+            assert!(
+                matches!(refusal(&source, 100), Some(SvgError::TooMuchMemory)),
+                "{shown}"
+            );
+        }
     }
 }
