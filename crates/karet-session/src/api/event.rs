@@ -1288,9 +1288,12 @@ pub enum Event {
     },
     /// The view state a previous connection checkpointed.
     ///
-    /// Emitted once on attach, before any other event, so a reattaching client
-    /// can restore its tabs and panes before the first frame. `None` when this
-    /// is a fresh session or the stored blob was dropped.
+    /// Emitted once per attach, when the backend answers the client's request to
+    /// attach. A connection announces [`WorkspaceRoots`](Self::WorkspaceRoots)
+    /// and [`ConfigChanged`](Self::ConfigChanged) before it reads that request,
+    /// so both arrive first: a restored tab's path resolves against roots the
+    /// client already knows. `None` when this is a fresh session or the stored
+    /// blob was dropped.
     ViewStateRestored {
         /// The blob a previous connection stored, verbatim.
         blob: Option<Vec<u8>>,
