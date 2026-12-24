@@ -516,6 +516,9 @@ pub enum Command {
     Redo,
     /// Save the active document to disk.
     Save,
+    /// Save the active document exactly as it stands: no formatter, language-server
+    /// save edits, or whitespace and final-newline cleanup.
+    SaveWithoutFormatting,
     /// Cut the selection to the clipboard.
     Cut,
     /// Paste the clipboard at the caret.
@@ -1086,6 +1089,7 @@ impl Command {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::Save => "Save",
+            Self::SaveWithoutFormatting => "Save without Formatting",
             Self::Cut => "Cut",
             Self::Paste => "Paste",
             Self::SelectExtendUp => "Selection: Extend Up",

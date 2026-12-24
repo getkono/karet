@@ -616,6 +616,31 @@ fn each_save_trigger_reports_the_cause_the_session_judges_it_by() {
     );
 
     assert_eq!(
+        causes(|app, _| {
+            app.keyboard.focus_editor();
+            send_key(app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+            send_key(app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+        }),
+        vec![SaveCause::ManualWithoutFormatting],
+        "Ctrl+K Ctrl+S asks for the buffer as it stands"
+    );
+
+    assert_eq!(
+        causes(|app, _| {
+            if let TabKind::Code { file_type, .. } = &mut app.tabs[app.active].kind {
+                *file_type = language_type("Markdown");
+            }
+            app.keyboard.focus_editor();
+            app.dispatch(Command::MarkdownPreviewFullPane);
+            assert!(app.full_pane_preview_active());
+            send_key(app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+            send_key(app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+        }),
+        vec![SaveCause::ManualWithoutFormatting],
+        "a full-pane preview forwards the chord to the source it hides"
+    );
+
+    assert_eq!(
         causes(|app, doc| {
             app.settings.files.auto_save = AutoSave::AfterDelay;
             app.settings.files.auto_save_delay = 0;
