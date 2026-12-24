@@ -550,6 +550,33 @@ impl App {
         });
     }
 
+    /// Ask the backend for what the previews just drawn need of their images. A
+    /// workspace on this machine's disk is read directly, so nothing is ever asked.
+    ///
+    /// Like a listing ([`send_listing`](Self::send_listing)), a send that fails is
+    /// not reported: a preview is drawn again and again, and the backend's closing
+    /// is reported once.
+    pub(super) fn request_preview_images(&self) {
+        #[cfg(feature = "images")]
+        {
+            let Some(backend) = &self.backend else {
+                return; // the reads wait for one to be attached
+            };
+            while let Some(read) = self.preview_images.next_read() {
+                let id = backend.next_id();
+                let command = WorkspaceCommand::ReadPreviewImage {
+                    path: read.path.clone(),
+                    offset: read.offset,
+                    len: read.len,
+                };
+                match backend.send(id, command.into()) {
+                    Ok(()) => self.preview_images.read_sent(id, read),
+                    Err(_) => self.preview_images.read_failed(&read),
+                }
+            }
+        }
+    }
+
     /// Accumulate a chunk, and build the tab once the file is complete.
     pub(super) fn on_file_bytes(
         &mut self,
@@ -557,6 +584,11 @@ impl App {
         path: &Path,
         result: Result<karet_session::api::FileChunk, String>,
     ) {
+        #[cfg(feature = "images")]
+        if self.preview_images.awaits_read(id) {
+            self.preview_images.accept_read(id, result);
+            return;
+        }
         let Some(mut pending) = self.pending_bytes.remove(&id) else {
             return;
         };

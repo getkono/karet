@@ -22,6 +22,8 @@ use super::PROBE_BYTES;
 use crate::links::LinkTarget;
 use crate::pending::Pending;
 
+mod remote;
+
 /// The largest image file the preview loads — the same guard that keeps any file
 /// from opening as an image tab.
 const MAX_FILE_BYTES: u64 = karet_filetype::SIZE_GUARD;
@@ -101,6 +103,9 @@ struct Job {
     stamp: Stamp,
     /// The id to build the Kitty transmission under, when the terminal takes one.
     kitty_id: Option<u32>,
+    /// The whole file, where the workspace's backend has already sent it; `None`
+    /// reads it from this machine's disk.
+    bytes: Option<Vec<u8>>,
 }
 
 /// A decoded image, and what painting it has derived from it.
@@ -191,6 +196,9 @@ struct State {
     /// The last Kitty image id handed out.
     last_id: u32,
     kitty: Kitty,
+    /// The reads made through the backend, when the workspace is on another
+    /// machine; `None` reads this one's disk.
+    remote: Option<remote::Remote>,
 }
 
 /// What a Kitty terminal holds of the preview's images, and what it still needs told.
@@ -437,6 +445,9 @@ impl PreviewImages {
                 return entry.dims;
             }
         }
+        if self.is_remote() {
+            return self.check_remote(&path, checked);
+        }
         // The path was canonical — so inside the workspace — when it was resolved; a
         // file (or directory) since swapped for a symlink leaves it no longer its own
         // canonical form, and it is refused rather than followed.
@@ -459,10 +470,22 @@ impl PreviewImages {
             self.refuse(&path, checked);
             return None;
         };
+        self.admit(path, stamp, &head, checked)
+    }
+
+    /// Enter the file at `path` into the cache on the strength of `head`, its first
+    /// [`PROBE_BYTES`], replacing any earlier entry; returns the size to reserve.
+    fn admit(
+        &self,
+        path: PathBuf,
+        stamp: Stamp,
+        head: &[u8],
+        checked: Instant,
+    ) -> Option<(u32, u32)> {
         let mut state = self.state.borrow_mut();
         state.clock += 1;
         let now = state.clock;
-        let dims = image::probe_dimensions(&head);
+        let dims = image::probe_dimensions(head);
         let over_cap = dims.is_some_and(|(w, h)| u64::from(w) * u64::from(h) > MAX_PIXELS);
         // Only a format the decoder knows is worth a decode: TIFF has no header size to
         // probe, a JPEG's frame header can lie past the bytes read (behind a large EXIF
@@ -474,9 +497,9 @@ impl PreviewImages {
         // WebP, has nothing past the probe to vouch for it: the probe's refusal stands.
         let cut = u64::try_from(head.len()).is_ok_and(|len| len == PROBE_BYTES);
         let decodable = dims.is_some()
-            || is_tiff(&head)
+            || is_tiff(head)
             || (cut && head.starts_with(b"\xff\xd8\xff"))
-            || (cut && is_webp(&head) && !is_animated_webp(&head));
+            || (cut && is_webp(head) && !is_animated_webp(head));
         let load = if over_cap || !decodable {
             Load::Failed
         } else if dims.is_some() {
@@ -515,15 +538,21 @@ impl PreviewImages {
     }
 
     /// Resolve `src` against the document at `source`, remembering the answer: only a
-    /// file inside the workspace is ever loaded.
+    /// file inside the workspace is ever loaded. On another machine, only that one
+    /// can say what is inside, so there every file is resolved and the backend
+    /// refuses the rest.
     fn resolve(&self, source: &Path, root: &Path, src: &str) -> Option<PathBuf> {
         let key = (source.to_path_buf(), src.to_owned());
         if let Some(resolved) = self.state.borrow().resolved.get(&key) {
             return resolved.clone();
         }
-        let resolved = match crate::links::resolve(src, source, root) {
-            Ok(LinkTarget::WorkspaceFile { path, .. }) => Some(path),
-            _ => None,
+        let resolved = if self.is_remote() {
+            remote::resolve(src, source, root)
+        } else {
+            match crate::links::resolve(src, source, root) {
+                Ok(LinkTarget::WorkspaceFile { path, .. }) => Some(path),
+                _ => None,
+            }
         };
         self.state
             .borrow_mut()
@@ -542,10 +571,20 @@ impl PreviewImages {
         state.refused.insert(path.to_path_buf(), checked);
     }
 
+    /// Load the image at `path`: from this machine's disk on the worker, or, for a
+    /// workspace on another one, once the backend has sent the rest of its bytes.
+    fn queue(&self, path: PathBuf, stamp: Stamp, id: u32) {
+        if self.is_remote() {
+            self.fetch_body(&path, stamp, id);
+        } else {
+            self.decode(path, stamp, id, None);
+        }
+    }
+
     /// Hand a decode to the worker, starting it on first use — with the Kitty id to
     /// build its transmission under, on a Kitty terminal. A worker that cannot be
     /// started (or has gone) fails the image, so it settles as a chip.
-    fn queue(&self, path: PathBuf, stamp: Stamp, id: u32) {
+    fn decode(&self, path: PathBuf, stamp: Stamp, id: u32, bytes: Option<Vec<u8>>) {
         let kitty_id = self.state.borrow().kitty.enabled.then_some(id);
         let mut jobs = self.jobs.borrow_mut();
         if jobs.is_none() {
@@ -555,6 +594,7 @@ impl PreviewImages {
             path: path.clone(),
             stamp,
             kitty_id,
+            bytes,
         };
         if jobs.as_ref().is_some_and(|jobs| jobs.send(job).is_ok()) {
             return;
@@ -653,14 +693,11 @@ fn spawn_worker(results: mpsc::UnboundedSender<Decoded>) -> Option<std_mpsc::Sen
     Some(jobs)
 }
 
-/// Decode one file, re-checking what the draw path checked: the file may have
-/// changed in between — even into a symlink out of the workspace.
+/// Decode one file, reading it unless its bytes came with the job.
 fn decode_file(job: Job) -> Decoded {
-    let image = still_canonical(&job.path)
-        .then(|| std::fs::metadata(&job.path).ok())
-        .flatten()
-        .filter(|meta| meta.is_file() && meta.len() <= MAX_FILE_BYTES)
-        .and_then(|_| std::fs::read(&job.path).ok())
+    let image = job
+        .bytes
+        .or_else(|| read_checked(&job.path))
         .filter(|bytes| admissible(bytes))
         .and_then(|bytes| image::decode(&bytes).ok())
         .filter(|image| u64::from(image.width()) * u64::from(image.height()) <= MAX_PIXELS)
@@ -675,6 +712,17 @@ fn decode_file(job: Job) -> Decoded {
         image,
         payload,
     }
+}
+
+/// Read the file at `path` from this machine's disk, re-checking what the draw path
+/// checked: the file may have changed in between — even into a symlink out of the
+/// workspace.
+fn read_checked(path: &Path) -> Option<Vec<u8>> {
+    still_canonical(path)
+        .then(|| std::fs::metadata(path).ok())
+        .flatten()
+        .filter(|meta| meta.is_file() && meta.len() <= MAX_FILE_BYTES)
+        .and_then(|_| std::fs::read(path).ok())
 }
 
 /// Whether a whole file may be decoded: its header's size, read from the full bytes
@@ -744,6 +792,7 @@ pub(crate) fn decode_now(path: PathBuf, meta: &std::fs::Metadata) -> Decoded {
         path,
         stamp: Stamp::of(meta),
         kitty_id: None,
+        bytes: None,
     })
 }
 
@@ -771,6 +820,7 @@ impl PreviewImages {
                 path,
                 stamp,
                 kitty_id,
+                bytes: None,
             }));
         }
     }

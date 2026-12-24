@@ -79,6 +79,7 @@ additive rather than a rewrite: `crates/karet/src/ui/**` needed no changes.
 | Folds, blocks, decorations | backend → client | only when a producer recomputed them |
 | Document text | backend → client | on open, on resync, and on a backend-originated edit — as an *edit*, not a document |
 | File bytes (images, PDFs, hex) | backend → client | on open, in 1 MiB chunks |
+| Images in a Markdown preview | backend → client | the first 64 KiB when the preview lays out, the rest once the image is on screen |
 | Directory listings | backend → client | one per directory the tree reveals |
 
 Three properties keep the steady state small:
@@ -155,6 +156,11 @@ keeps those keys across the backend's configuration.
 Media is decoded by the client because rendering it needs the client's cell grid,
 graphics protocol and DPI — and because a PNG is far smaller than the pixels it
 becomes.
+
+An image a Markdown document embeds was chosen by whoever wrote the document, not
+by the user, so the backend sends one only if it is a file inside the workspace,
+with every link on the way followed, and within the size guard. The client cannot
+judge that: it does not know where a link on the other machine leads.
 
 The backend announces its roots and its configuration on attach, before anything
 that depends on them. A client's own working directory says nothing about which
@@ -264,9 +270,6 @@ kmux declares its revision, `--client-exec` is the way to run a split session.
 - **No integrated terminal and no tasks.** Both would start processes on the
   client's machine, not the workspace's, so a remote session refuses them. Run
   them in a terminal on the workspace host.
-- **Images in a Markdown preview are read from the client's disk**, so an image
-  that exists only in the workspace is not drawn there. Opened on its own, an
-  image comes from the backend.
 - **A file that must exist is found missing late.** A link, the file behind a
   diff, a reopened tab, or a Go Back or Go Forward step shows a reserved tab at
   once; when the backend answers that there is no such file, the tab goes away

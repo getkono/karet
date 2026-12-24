@@ -316,11 +316,12 @@ impl App {
 
     /// Run against a workspace at the other end of a connection: quick-open
     /// walks through the backend (a walk of a local path would list this
-    /// machine), and views report their viewports so highlights cross the
-    /// connection a screenful at a time.
+    /// machine), preview images are read through it, and views report their
+    /// viewports so highlights cross the connection a screenful at a time.
     pub(crate) fn mark_workspace_remote(&mut self) {
         self.workspace_remote = true;
         self.file_index.walk_through_backend();
+        self.preview_images.read_through_backend();
     }
 
     /// Apply a configuration snapshot. Live reload deliberately leaves the startup
