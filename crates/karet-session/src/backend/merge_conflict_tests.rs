@@ -35,6 +35,8 @@ async fn local_backend_reports_both_merge_conflict_sides() -> Result<(), Box<dyn
     git_ok(&["init", "-q"])?;
     git_ok(&["config", "user.email", "test@example.com"])?;
     git_ok(&["config", "user.name", "karet test"])?;
+    // Signing off, so no commit here waits on the developer's own signing key.
+    git_ok(&["config", "commit.gpgsign", "false"])?;
     std::fs::write(dir.path().join("a.txt"), "base\n")?;
     git_ok(&["add", "a.txt"])?;
     git_ok(&["commit", "-q", "-m", "base"])?;

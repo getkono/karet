@@ -64,11 +64,13 @@ fn git(dir: &Path, args: &[&str]) -> TestResult {
     }
 }
 
-/// `git init` in `dir` with a committer identity.
+/// `git init` in `dir` with a committer identity, and with signing off so no
+/// commit there waits on the developer's own signing key.
 fn init_repo(dir: &Path) -> TestResult {
     git(dir, &["init", "-q"])?;
     git(dir, &["config", "user.email", "test@example.com"])?;
-    git(dir, &["config", "user.name", "karet test"])
+    git(dir, &["config", "user.name", "karet test"])?;
+    git(dir, &["config", "commit.gpgsign", "false"])
 }
 
 /// A `LineChanges` answer as `(doc, version, marker spans)`.
