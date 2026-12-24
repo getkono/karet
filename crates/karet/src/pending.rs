@@ -27,18 +27,39 @@ pub(crate) struct Pending {
 
 impl Pending {
     /// Anchor a load starting now.
+    ///
+    /// In unit tests the wait never ages: how long a test takes to reach its first
+    /// draw depends on the machine, and a placeholder asserted absent must not
+    /// appear because the machine was busy. A test that wants the placeholder
+    /// installs [`Self::revealed`].
     #[must_use]
     pub(crate) fn start() -> Self {
         Self {
-            since: Instant::now(),
+            since: Self::start_anchor(),
         }
+    }
+
+    #[cfg(not(test))]
+    fn start_anchor() -> Instant {
+        Instant::now()
+    }
+
+    /// Far enough ahead that no test outlives it; until then, no time has elapsed.
+    #[cfg(test)]
+    fn start_anchor() -> Instant {
+        Instant::now() + Duration::from_secs(24 * 60 * 60)
     }
 
     /// Whether the loading placeholder should be visible: the work has been
     /// pending beyond the shared reveal delay.
     #[must_use]
     pub(crate) fn visible(self) -> bool {
-        self.since.elapsed() >= LOADING_REVEAL_DELAY
+        self.visible_at(Instant::now())
+    }
+
+    /// [`Self::visible`] as of `now`.
+    fn visible_at(self, now: Instant) -> bool {
+        self.elapsed_since(now) >= LOADING_REVEAL_DELAY
     }
 
     /// Time from `now` until this load's placeholder must be revealed, or
@@ -84,8 +105,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_fresh_pending_is_hidden() {
-        assert!(!Pending::start().visible());
+    fn the_placeholder_is_hidden_until_exactly_the_reveal_delay() {
+        let t0 = Instant::now();
+        let pending = Pending::at(t0);
+        assert!(!pending.visible_at(t0));
+        assert!(!pending.visible_at(t0 + LOADING_REVEAL_DELAY - Duration::from_nanos(1)));
+        assert!(pending.visible_at(t0 + LOADING_REVEAL_DELAY));
+    }
+
+    #[test]
+    fn a_started_pending_stays_hidden_however_slow_the_test_is() {
+        let pending = Pending::start();
+        let much_later = Instant::now() + Duration::from_secs(60 * 60);
+        assert!(!pending.visible());
+        assert!(!pending.visible_at(much_later));
+        assert_eq!(pending.wake(much_later), Some(LOADING_REVEAL_DELAY));
     }
 
     #[test]
