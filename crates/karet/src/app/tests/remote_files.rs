@@ -510,3 +510,28 @@ fn a_diff_tab_is_marked_by_the_backend() {
 
     assert!(app.tabs[app.active].is_symlink);
 }
+
+/// Nor does anything classify a document the backend opened to edit it.
+#[test]
+fn a_document_a_workspace_edit_opened_is_marked_by_the_backend() {
+    let (mut app, backend) = recording_app();
+    let path = Path::new(ROOT).join("alias.rs");
+    app.on_backend_event(
+        None,
+        SessionEvent::WorkspaceEdit {
+            applied: karet_session::AppliedWorkspaceEdit {
+                result: karet_core::ApplyWorkspaceEditResult::applied(),
+                edited: vec![path.clone()],
+                opened: vec![(DocumentId(43), path.clone())],
+                ..karet_session::AppliedWorkspaceEdit::default()
+            },
+        },
+    );
+
+    let asked = last_classification(&backend);
+    assert_eq!(asked.as_ref().map(|(_, asked)| asked), Some(&path));
+    answer_symlink(&mut app, asked.map(|(id, _)| id), &path, true);
+
+    let marked = app.all_tabs().find(|tab| tab.path() == Some(&path));
+    assert!(marked.is_some_and(|tab| tab.is_symlink));
+}
