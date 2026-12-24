@@ -21,6 +21,7 @@
 use std::sync::LazyLock;
 
 use resvg::tiny_skia::Color;
+use resvg::tiny_skia::IntRect;
 use resvg::tiny_skia::Pixmap;
 use resvg::tiny_skia::Rect;
 use resvg::tiny_skia::Transform;
@@ -199,7 +200,7 @@ impl Canvas {
         let layer = if group.filters().is_empty() {
             Some((*self, transform))
         } else {
-            self.filter_layer(group, transform)
+            self.filter_layer(group, transform)?
         };
         // A group with no area, or none in reach, is not drawn.
         let Some((layer, transform)) = layer else {
@@ -240,10 +241,18 @@ impl Canvas {
     /// The layer a filtered `group` is drawn on, as large as its filters' region, and
     /// the transform of its content there. Filters work along the axes, so whatever
     /// rotates or skews the group is left for when the layer is drawn.
-    fn filter_layer(&self, group: &usvg::Group, transform: Transform) -> Option<(Self, Transform)> {
+    ///
+    /// The renderer turns the region and its bounds into `i32`s before it clips one to the
+    /// other, cutting off what does not fit. Either one past that range is refused, and
+    /// the rest is clipped as the renderer clips it.
+    fn filter_layer(
+        &self,
+        group: &usvg::Group,
+        transform: Transform,
+    ) -> Result<Option<(Self, Transform)>, SvgError> {
         let across = transform.sx.hypot(transform.ky);
         let down = transform.kx.hypot(transform.sy);
-        let upright = Transform::from_row(
+        let Some(upright) = Transform::from_row(
             transform.sx / across,
             transform.ky / across,
             transform.kx / down,
@@ -251,18 +260,37 @@ impl Canvas {
             0.0,
             0.0,
         )
-        .invert()?;
-        let transform = upright.pre_concat(transform);
-        let bounds = self.filter_bounds.transform(upright)?;
-        let region = group.layer_bounding_box()?.transform(transform)?.to_rect();
-        let region = region.intersect(&bounds)?;
-        let shift = Transform::from_translate(-region.x(), -region.y());
-        let layer = Self {
-            width: region.width().ceil() + 1.0,
-            height: region.height().ceil() + 1.0,
-            filter_bounds: bounds.transform(shift)?,
+        .invert() else {
+            return Ok(None);
         };
-        Some((layer, shift.pre_concat(transform)))
+        let transform = upright.pre_concat(transform);
+        let region = (group.layer_bounding_box()).and_then(|region| region.transform(transform));
+        let (Some(region), Some(bounds)) = (region, self.filter_bounds.transform(upright)) else {
+            return Ok(None);
+        };
+        if !(fits_i32(region.to_rect()) && fits_i32(bounds)) {
+            return Err(SvgError::TooFar);
+        }
+        // Clipped in whole pixels: a region less than one past its bounds misses them as
+        // floats, but is drawn.
+        let whole = IntRect::from_xywh(
+            region.x().floor() as i32,
+            region.y().floor() as i32,
+            region.width().ceil() as u32,
+            region.height().ceil() as u32,
+        );
+        let clipped = (whole.zip(bounds.round_out()))
+            .and_then(|(region, bounds)| Some((region.intersect(&bounds)?.to_rect(), bounds)));
+        let Some((region, bounds)) = clipped else {
+            return Ok(None);
+        };
+        let shift = Transform::from_translate(-region.x(), -region.y());
+        let layer = bounds.to_rect().transform(shift).map(|filter_bounds| Self {
+            width: region.width() + 1.0,
+            height: region.height() + 1.0,
+            filter_bounds,
+        });
+        Ok(layer.map(|layer| (layer, shift.pre_concat(transform))))
     }
 
     fn draw_path(&self, path: &usvg::Path, transform: Transform) -> Result<f64, SvgError> {
@@ -338,6 +366,13 @@ impl Canvas {
         }
         Ok(f64::from(width) * f64::from(height))
     }
+}
+
+/// Whether every edge of `rect` is within the range of an `i32`.
+fn fits_i32(rect: Rect) -> bool {
+    // 2^31, which `i32::MAX` itself rounds up to as an `f32`.
+    let end = -(i32::MIN as f32);
+    rect.left() >= -end && rect.top() >= -end && rect.right() < end && rect.bottom() < end
 }
 
 /// The furthest from the origin, along either axis, that `bounds` reaches once
@@ -645,6 +680,33 @@ mod tests {
                 "nested: {body}"
             );
         }
+    }
+
+    /// The renderer cuts a filter's region off at the ends of `i32`, which can bring one
+    /// it would miss back within its bounds: this one then asked for 59 TB and aborted.
+    #[test]
+    fn a_filter_region_past_the_renderers_integers_is_refused() {
+        let source = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><filter id="f" filterUnits="userSpaceOnUse" x="6180" y="1.259e+05" width="1.537e+05" height="0.008283"><feOffset dx="1"/></filter><g transform="rotate(38.4)"><rect x="-78.07" width="0.407" height="0.01885" filter="url(#f)" transform="matrix(0.0046 -30.2 -0.000682 4.44 1083 -10.67)"/></g></svg>"##;
+        assert!(matches!(refusal(source, 1000), Some(SvgError::TooFar)));
+        let nested = document(&nested_image(source));
+        assert!(matches!(refusal(&nested, 1000), Some(SvgError::TooFar)));
+    }
+
+    /// Turned by 45°, the bounds of a filter end at 4242.64 pixels, which the renderer
+    /// rounds out to 4243: a region from 4242.8 is still drawn, and its shape with it.
+    #[test]
+    fn a_filter_region_is_clipped_to_whole_pixels() {
+        let filtered = |x: &str| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><filter id="f" filterUnits="userSpaceOnUse" x="{x}" y="0" width="100" height="100"><feOffset dx="1"/></filter><g transform="rotate(45)" filter="url(#f)"><path d="M10 10 C 20 20 40 20 50 10 S 80 0 2000e5 10 A 5 6 30 1 0 20 20 z"/></g></svg>"##
+            )
+        };
+        assert!(matches!(
+            refusal(&filtered("4242.8"), 1000),
+            Some(SvgError::TooFar)
+        ));
+        // One that starts past the last of those pixels is not drawn at all.
+        assert!(refusal(&filtered("4243.2"), 1000).is_none());
     }
 
     #[test]
