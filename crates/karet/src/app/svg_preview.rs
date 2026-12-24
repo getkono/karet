@@ -57,10 +57,6 @@ const FIRST_ID: u32 = 0x0080_0000;
 /// enough to show its loading placeholder.
 const POLL: (Duration, Duration) = (Duration::from_millis(30), Duration::from_millis(100));
 
-/// The stack a draw runs on: the parser and the renderer both recurse into nested
-/// elements, up to the parser's own limit of 1024.
-const STACK: usize = 64 * 1024 * 1024;
-
 /// What the preview shows when the renderer gives no reason of its own.
 const RENDERER_FAILED: &str = "the renderer failed";
 
@@ -206,7 +202,7 @@ fn start(preview: &mut SvgPreviewState, text: TextSnapshot, key: SvgKey, rasters
     });
     let started = std::thread::Builder::new()
         .name("karet-svg-preview".to_owned())
-        .stack_size(STACK)
+        .stack_size(svg::STACK_SIZE)
         .spawn(move || {
             let drawn = contain_renderer_panics(|| raster(text.as_str(), key, id))
                 .unwrap_or_else(|| Err(RENDERER_FAILED.to_owned()));
