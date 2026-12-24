@@ -502,6 +502,15 @@ pub enum Command {
     /// Remove one indent level from every line a selection or caret touches
     /// (Shift+Tab).
     Outdent,
+    /// Pick how the active document is indented, from a list.
+    SelectIndentation,
+    /// Indent the active document the way its text already is.
+    DetectIndentation,
+    /// Indent the active document with hard tabs, leaving its text as it is.
+    IndentWithTabs,
+    /// Indent the active document with this many spaces a level, leaving its
+    /// text as it is.
+    IndentWithSpaces(u8),
     /// Delete the selection, or the character before the caret.
     DeleteBackward,
     /// Delete the selection, or the character after the caret.
@@ -854,14 +863,7 @@ impl Command {
             Self::ToggleFocus => "View: Toggle Focus (Sidebar / Editor)",
             Self::SelectView(View::Editor) => "View: Editor",
             Self::SelectView(View::GitHub) => "View: GitHub",
-            Self::SelectPanel(SidebarPanel::Explorer) => "View: Show Explorer",
-            Self::SelectPanel(SidebarPanel::Search) => "View: Show Search",
-            Self::SelectPanel(SidebarPanel::SourceControl) => "View: Show Source Control",
-            Self::SelectPanel(SidebarPanel::Spelling) => "View: Show Spelling",
-            Self::SelectPanel(SidebarPanel::Todos) => "View: Show Todos",
-            Self::SelectPanel(SidebarPanel::Debug) => "View: Show Debug",
-            Self::SelectPanel(SidebarPanel::Problems) => "View: Show Problems",
-            Self::SelectPanel(SidebarPanel::Hierarchy) => "View: Show Hierarchy",
+            Self::SelectPanel(panel) => hints::panel_label(panel),
             Self::SpellingScan => "Spelling: Scan Workspace",
             Self::TodoScan => "Todos: Scan Workspace",
             Self::TodoToggleGrouping => "Todos: Toggle Grouping (File / Tag)",
@@ -988,14 +990,7 @@ impl Command {
             Self::ToggleFold => "Fold: Toggle at Cursor",
             Self::FoldAll => "Fold: Fold All",
             Self::UnfoldAll => "Fold: Unfold All",
-            Self::FoldLevel(1) => "Fold: Fold Level 1",
-            Self::FoldLevel(2) => "Fold: Fold Level 2",
-            Self::FoldLevel(3) => "Fold: Fold Level 3",
-            Self::FoldLevel(4) => "Fold: Fold Level 4",
-            Self::FoldLevel(5) => "Fold: Fold Level 5",
-            Self::FoldLevel(6) => "Fold: Fold Level 6",
-            Self::FoldLevel(7) => "Fold: Fold Level 7",
-            Self::FoldLevel(_) => "Fold: Fold Level",
+            Self::FoldLevel(level) => hints::fold_level_label(level),
             Self::FoldRecursively => "Fold: Fold Recursively",
             Self::UnfoldRecursively => "Fold: Unfold Recursively",
             Self::FoldAllComments => "Fold: Fold All Comments",
@@ -1082,6 +1077,10 @@ impl Command {
             Self::InsertNewline => "Insert Newline",
             Self::Indent => "Indent Line",
             Self::Outdent => "Outdent Line",
+            Self::SelectIndentation => "Select Indentation…",
+            Self::DetectIndentation => "Detect Indentation from Content",
+            Self::IndentWithTabs => "Indent with Tabs",
+            Self::IndentWithSpaces(size) => hints::indent_with_spaces_label(size),
             Self::DeleteBackward => "Delete Backward",
             Self::DeleteForward => "Delete Forward",
             Self::DeleteWordBackward => "Delete Word Backward",

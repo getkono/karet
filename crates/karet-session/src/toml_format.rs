@@ -4,10 +4,14 @@
 
 use std::path::PathBuf;
 
-/// Format `text`, honoring the first `.taplo.toml`/`taplo.toml` found in
-/// `roots`. `None` when the text is already formatted.
-pub(crate) fn format_toml(text: &str, roots: &[PathBuf]) -> Option<String> {
-    let mut options = taplo::formatter::Options::default();
+/// Format `text`, indenting each level by `indent` and honoring the first
+/// `.taplo.toml`/`taplo.toml` found in `roots`, whose `indent_string` wins over
+/// `indent` when it sets one. `None` when the text is already formatted.
+pub(crate) fn format_toml(text: &str, roots: &[PathBuf], indent: &str) -> Option<String> {
+    let mut options = taplo::formatter::Options {
+        indent_string: indent.to_owned(),
+        ..taplo::formatter::Options::default()
+    };
     if let Some(incomplete) = workspace_options(roots) {
         options.update(incomplete);
     }
@@ -23,10 +27,12 @@ fn workspace_options(roots: &[PathBuf]) -> Option<taplo::formatter::OptionsIncom
             let Ok(text) = std::fs::read_to_string(root.join(name)) else {
                 continue;
             };
-            let Ok(value) = text.parse::<toml::Value>() else {
+            // A `Table` is a whole document; a `Value` parses only a lone value,
+            // so it refuses every configuration file.
+            let Ok(document) = text.parse::<toml::Table>() else {
                 continue;
             };
-            if let Some(formatting) = value.get("formatting")
+            if let Some(formatting) = document.get("formatting")
                 && let Ok(options) = formatting.clone().try_into()
             {
                 return Some(options);
@@ -45,10 +51,41 @@ mod tests {
     #[test]
     fn formatting_normalizes_and_reports_only_changes() {
         let messy = "[package]\nname=\"x\"\n";
-        let formatted = format_toml(messy, &[]);
+        let formatted = format_toml(messy, &[], "  ");
         assert_eq!(formatted.as_deref(), Some("[package]\nname = \"x\"\n"));
         // Already-clean text reports nothing to do.
-        assert_eq!(format_toml("[package]\nname = \"x\"\n", &[]), None);
+        assert_eq!(format_toml("[package]\nname = \"x\"\n", &[], "  "), None);
+    }
+
+    #[test]
+    fn levels_are_indented_by_the_given_unit() {
+        for unit in ["  ", "    ", "\t"] {
+            // The comments keep the formatter from joining the lines.
+            let text = format!("a = [\n{unit}# one\n{unit}1,\n{unit}2,\n]\n");
+            assert_eq!(format_toml(&text, &[], unit), None, "{unit:?}");
+        }
+        assert_eq!(
+            format_toml("a = [\n    # one\n    1,\n]\n", &[], "\t").as_deref(),
+            Some("a = [\n\t# one\n\t1,\n]\n")
+        );
+    }
+
+    #[test]
+    fn only_a_workspace_indent_string_outranks_the_given_unit() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let roots = [dir.path().to_path_buf()];
+        let config = dir.path().join(".taplo.toml");
+        let text = "a = [\n    # one\n    1,\n]\n";
+
+        std::fs::write(&config, "[formatting]\nindent_string = \"   \"\n")?;
+        assert_eq!(
+            format_toml(text, &roots, "    ").as_deref(),
+            Some("a = [\n   # one\n   1,\n]\n")
+        );
+        // A configuration that says nothing about indentation leaves it alone.
+        std::fs::write(&config, "[formatting]\ncolumn_width = 100\n")?;
+        assert_eq!(format_toml(text, &roots, "    "), None);
+        Ok(())
     }
 
     /// Formatting must never change what the document *means*, and a second
@@ -75,7 +112,7 @@ mod tests {
             let before = case
                 .parse::<toml::Table>()
                 .map_err(|e| format!("fixture does not parse:\n{case}\n---\n{e}"))?;
-            let once = format_toml(case, &[]).unwrap_or_else(|| case.to_owned());
+            let once = format_toml(case, &[], "  ").unwrap_or_else(|| case.to_owned());
             let after = once.parse::<toml::Table>();
             assert!(
                 after.is_ok(),
@@ -83,7 +120,7 @@ mod tests {
             );
             assert_eq!(Ok(before), after, "value changed:\n{case}\n---\n{once}");
             assert_eq!(
-                format_toml(&once, &[]),
+                format_toml(&once, &[], "  "),
                 None,
                 "a second pass still wants changes:\n{once}"
             );
@@ -94,6 +131,6 @@ mod tests {
     #[test]
     fn comments_and_structure_survive() {
         let text = "# top\n[a]\nx = 1 # keep\n\n[b]\ny = 2\n";
-        assert_eq!(format_toml(text, &[]), None);
+        assert_eq!(format_toml(text, &[], "  "), None);
     }
 }

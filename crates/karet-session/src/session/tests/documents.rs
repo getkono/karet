@@ -220,8 +220,12 @@
         settings.spellcheck.enabled = true;
         settings.spellcheck.language = "fr_FR".to_owned();
 
-        let (resolved, error) =
-            resolve_document_settings(&path, karet_filetype::file_type_for_language("markdown"), &settings);
+        let (resolved, error) = resolve_document_settings(
+            &path,
+            karet_filetype::file_type_for_language("markdown"),
+            &crate::config::LoadedConfig::from_settings(settings),
+            None,
+        );
 
         assert_eq!(resolved.spelling_language, None);
         assert!(error.is_some_and(|message| {

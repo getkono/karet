@@ -35,6 +35,17 @@ fn active_indentation_uses_the_backend_resolved_document_settings() {
 }
 
 #[test]
+fn active_indentation_follows_the_language_settings_until_the_backend_answers() {
+    let mut app = app();
+    app.settings.editor.tab_size = 3;
+    app.push_tab(text_tab("t.rs", ""));
+    assert_eq!(app.active_indentation(), "   ");
+
+    app.settings.editor.insert_spaces = false;
+    assert_eq!(app.active_indentation(), "\t");
+}
+
+#[test]
 fn markdown_table_formatting_is_one_undoable_document_edit() {
     let backend = Arc::new(RecordingBackend::new());
     let mut app = app();

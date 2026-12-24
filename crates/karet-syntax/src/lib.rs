@@ -15,7 +15,8 @@
 //! [`fold`] (any grammar) and [`fold_by_indent`] (no grammar) as fallbacks;
 //! [`SemanticBlocker`] extracts sticky-scroll
 //! blocks; [`OutlineExtractor`] builds symbol outlines from declaration queries;
-//! [`Indenter`] computes a new line's indentation from indent queries;
+//! [`Indenter`] computes a new line's indentation from indent queries, and
+//! [`detect_indent_unit`] reads the step a file is indented with;
 //! [`TableFinder`] finds the lines GFM tables occupy.
 
 mod blocks;
@@ -39,6 +40,7 @@ pub use folding::fold_by_indent;
 pub use highlight::Highlighter;
 pub use highlight::LayeredHighlighter;
 pub use indent::Indenter;
+pub use indent::detect_indent_unit;
 pub use inline_macro::InlineMacroEngine;
 pub use inline_macro::InlineMacroExpansion;
 pub use inline_macro::InlineMacroTrigger;

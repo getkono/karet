@@ -32,6 +32,7 @@ mod history;
 mod hit;
 mod hover;
 mod indent;
+mod indentation;
 mod inlay;
 mod inline_completion;
 mod inline_macros;

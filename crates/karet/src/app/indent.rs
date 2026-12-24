@@ -115,7 +115,8 @@ impl App {
 
     /// Indent (or with `outdent`, dedent) every selection and caret of the active
     /// code tab as one edit, keeping the selections, with the document's resolved
-    /// indentation (EditorConfig, then language settings).
+    /// indentation (detected or chosen, then EditorConfig, then language settings,
+    /// then the format's default).
     pub(super) fn reindent(&mut self, outdent: bool) {
         let indentation = self.active_indentation();
         let Some(tab) = self.tabs.get(self.active) else {
