@@ -368,9 +368,10 @@ run = [
   "cargo build -p karet --no-default-features --features docx",
   "cargo build -p karet --no-default-features --features terminal",
   "cargo build -p karet-fileview --no-default-features",
-  # `karet-fileview` gates only `raster`/`images`; PDF rasterization lives in
+  # `karet-fileview` gates only `raster`/`images`/`svg`; PDF rasterization lives in
   # `karet-pdf` and is gated on the app, covered by the `karet` line above.
   "cargo build -p karet-fileview --no-default-features --features images",
+  "cargo build -p karet-fileview --no-default-features --features svg",
   # `lint`/`test` run `--all-features`, so nothing else here ever compiles
   # `karet-widgets` without `markdown`. Both arms of the dialog body — the
   # plain-text one that must build with no optional features, and the

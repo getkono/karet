@@ -3,8 +3,8 @@
 //! This crate hosts the primitives a consumer needs to display a file it will
 //! not edit: the [`hex`] dump for binaries, the terminal [`image`] renderer
 //! (Kitty graphics with a truecolor halfblock fallback, behind the
-//! `raster`/`images` features), and the [`viewer`] placeholder for oversized /
-//! undecodable files. The [`viewer`] module also re-exports the routing items
+//! `raster`/`images` features), the `svg` rasterizer (behind the `svg` feature),
+//! and the [`viewer`] placeholder for oversized / undecodable files. The [`viewer`] module also re-exports the routing items
 //! from `karet-filetype` — [`FileKind`](viewer::FileKind),
 //! [`classify`](viewer::classify),
 //! [`classify_ignoring_size`](viewer::classify_ignoring_size) and
@@ -22,4 +22,6 @@
 
 pub mod hex;
 pub mod image;
+#[cfg(feature = "svg")]
+pub mod svg;
 pub mod viewer;

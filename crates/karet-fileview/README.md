@@ -33,6 +33,14 @@ match classify(path, &bytes, bytes.len() as u64) {
 Halfblock rendering is fully self-contained. For pixel-perfect output, probe the
 terminal with `image::detect_protocol()` and use the Kitty escape path.
 
+An SVG document has no pixels of its own, so it is drawn at the size it is shown at
+(feature `svg`):
+
+```rust
+let svg = karet_fileview::svg::parse(&source)?;
+let picture = svg.rasterize(800, 600, [255, 255, 255, 255])?; // an image::Image
+```
+
 ## Features
 
 All off by default, so a consumer that only renders hex or placeholders pulls no
@@ -42,6 +50,9 @@ codec dependencies.
   rendering). Enabled automatically by `images`.
 - `images` — decode & render raster image **files** (adds the pure-Rust
   PNG/JPEG/WebP/TIFF codecs on top of `raster`).
+- `svg` — rasterize SVG source text at any pixel size, through the pure-Rust
+  [`resvg`] (adds it on top of `raster`, independently of `images`). Nothing outside
+  the document is ever read or fetched.
 
 ## Notes
 
@@ -49,3 +60,4 @@ codec dependencies.
 - Built against `ratatui` 0.30 on edition 2024.
 
 [ratatui]: https://crates.io/crates/ratatui
+[`resvg`]: https://crates.io/crates/resvg
