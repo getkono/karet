@@ -439,8 +439,7 @@ run = [
 # downstream user gets one (resolver 3 prefers dependency versions whose
 # rust-version the MSRV meets). The fresh lock lives in a temporary copy of
 # the lockfile and the committed one is put back on exit. Not in `verify`: it
-# installs a second stable release. Needs the MSRV toolchain installed
-# (`rustup toolchain install <rust-version> --profile minimal`).
+# needs a second stable release, which it installs when it is missing.
 [tasks.msrv]
 description = "Check the published crates build on the MSRV (rust-version), locked and freshly resolved"
 run = '''
@@ -453,6 +452,7 @@ if [ -z "$args" ] || [ "$msrv" = null ]; then
   exit 1
 fi
 echo "MSRV $msrv; checking: $args"
+rustup run "$msrv" rustc --version >/dev/null 2>&1 || rustup toolchain install --profile minimal "$msrv"
 # shellcheck disable=SC2086 # args is a word-split -p list.
 cargo "+$msrv" check $args --all-targets --all-features --locked
 backup=$(mktemp)
