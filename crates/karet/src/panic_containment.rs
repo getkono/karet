@@ -56,6 +56,9 @@ mod tests {
         // this test's panics, so another test panicking meanwhile is passed through.
         const CONTAINED_PANIC: &str = "containment-contained-panic";
         const OTHER_PANIC: &str = "containment-other-thread-panic";
+        // Spend the one-time install before swapping hooks: another test's first
+        // `contain` would otherwise replace the hook midway and drop the counting one.
+        assert!(contain("test: install the hook", || ()).is_some());
         let contained_seen = Arc::new(AtomicUsize::new(0));
         let other_seen = Arc::new(AtomicUsize::new(0));
         let original: Arc<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync> =
