@@ -4,15 +4,16 @@
 # nothing to bump: Rust releases are backwards compatible, and anything a new
 # one breaks (usually a new clippy lint) is fixed in the tree when it lands.
 #
-# CI installs it with a bare `rustup toolchain install` (which resolves this file)
-# rather than a toolchain action, so there is no second copy to keep in sync.
+# In CI, vibe-check installs the toolchain this file names, and release.yml does
+# it with a bare `rustup toolchain install`, which also resolves this file. Neither
+# names a version, so there is no second copy to keep in sync.
 #
 # rustfmt needs a nightly (rustfmt.toml enables unstable import options); the
 # format tasks run it as `cargo +nightly`, the latest nightly, which floats too.
 #
 # The `rust-version` MSRV in the root Cargo.toml is a separate floor, not this
-# file: `mise run msrv` (the CI `msrv` job) checks the published crates build
-# there, so moving the MSRV is an edit to `rust-version` alone.
+# file: `mise run msrv` (`repo.freshness.msrv` in CI) checks the published crates
+# build there, so moving the MSRV is an edit to `rust-version` alone.
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy", "rust-analyzer", "llvm-tools-preview"]

@@ -4,11 +4,13 @@
 # hooks and tasks below need. The Rust toolchains themselves are provided by
 # rustup and float on the latest releases: stable via rust-toolchain.toml
 # (which rustup applies to every cargo call) and, for rustfmt only, `nightly`
-# (the format tasks below run `cargo +nightly`; hk.pkl and CI go through them).
+# (the format tasks below run `cargo +nightly`; hk.pkl goes through them).
 [tools]
 hk = "latest"                  # git hooks manager (reads hk.pkl)
 pkl = "latest"                 # config language hk.pkl is written in
-"cargo:cargo-llvm-cov" = "latest"  # code coverage
+# code coverage; vibe-check runs this version too, and its `rust.coverage` needs
+# one whose `report` accepts `--workspace` (0.8.7 does not)
+"cargo:cargo-llvm-cov" = "0.9.4"
 "cargo:convco" = "latest"          # conventional-commit validation (commit-msg hook + CI)
 "cargo:tokei" = "12.1.2"           # per-file source line enforcement (issue #81)
 "cargo:cargo-mutants" = "latest"   # opt-in mutation testing (see `mise run mutants`)
@@ -413,7 +415,7 @@ run = [
 ]
 
 [tasks.coverage]
-description = "Generate the CI coverage artifact and print its summary"
+description = "Generate the lcov coverage report and print its summary"
 # `--failure-mode all`: skip a profile that cannot be merged (with a warning)
 # rather than fail the whole gate on it; still fail if none merges. Every test
 # has already passed by the time profiles merge, and an instrumented process
@@ -439,8 +441,7 @@ run = [
 # downstream user gets one (resolver 3 prefers dependency versions whose
 # rust-version the MSRV meets). The fresh lock lives in a temporary copy of
 # the lockfile and the committed one is put back on exit. Not in `verify`: it
-# installs a second stable release. Needs the MSRV toolchain installed
-# (`rustup toolchain install <rust-version> --profile minimal`).
+# needs a second stable release, which it installs when it is missing.
 [tasks.msrv]
 description = "Check the published crates build on the MSRV (rust-version), locked and freshly resolved"
 run = '''
@@ -453,6 +454,7 @@ if [ -z "$args" ] || [ "$msrv" = null ]; then
   exit 1
 fi
 echo "MSRV $msrv; checking: $args"
+rustup run "$msrv" rustc --version >/dev/null 2>&1 || rustup toolchain install --profile minimal "$msrv"
 # shellcheck disable=SC2086 # args is a word-split -p list.
 cargo "+$msrv" check $args --all-targets --all-features --locked
 backup=$(mktemp)
@@ -463,8 +465,11 @@ cargo +stable generate-lockfile
 cargo "+$msrv" check $args --all-targets --all-features
 '''
 
+# CI runs these gates through vibe-check.toml, not through this task: some as
+# vibe-check builtins, the rest as commands that call the tasks above. A gate
+# added here needs an entry there.
 [tasks.verify]
-description = "Run the exact quality gate shared by pre-push and CI"
+description = "Run the pre-push quality gate (CI runs the same gates through vibe-check.toml)"
 run = [
   "mise run file-lines",
   "mise run publish-closure",

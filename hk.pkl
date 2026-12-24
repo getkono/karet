@@ -36,8 +36,9 @@ hooks {
             }
         }
     }
-    // pre-push and CI deliberately share one mise task so their commands cannot
-    // drift. Keep the individual commands in mise.toml, not duplicated here.
+    // One mise task holds every local gate. Keep the individual commands in
+    // mise.toml, not duplicated here; CI runs the same gates through
+    // vibe-check.toml, so a gate added to `verify` needs an entry there too.
     ["pre-push"] {
         steps {
             ["workspace-verify"] {

@@ -1,73 +1,76 @@
-# vibe-check configuration, mirroring what .github/workflows/ci.yml checks
-# today (`mise run verify`, `mise run feature-subsets`, the convco job, and the
-# msrv job).
-# Every key is documented by `vibe-check schema`. Checks the existing CI does
-# not run are turned off here so the side-by-side comparison is like for like.
+# The checks CI runs, through .github/workflows/vibe-check.yml: every gate of
+# `mise run verify`, plus the commit messages, `mise run feature-subsets` and
+# `mise run msrv`. Each entry names the mise task it stands for; a gate added to
+# `verify` in mise.toml needs an entry here too.
+# Every key is documented by `vibe-check schema`.
 version = 1
 
 [rust]
-fmt = true            # format-check
-clippy = true         # lint: clippy --workspace --all-targets --all-features -D warnings
-test = "cargo"        # test: cargo test --workspace --all-features (not nextest)
+fmt = "nightly"       # format-check (rustfmt.toml sets nightly-only options)
+clippy = true         # lint
+test = "cargo"        # test (cargo test, not nextest)
 features = "all"
-docs = false          # CI does not build rustdoc with warnings denied
-deny = false          # no deny.toml; CI does not run cargo-deny
-advisories = false    # CI does not run an advisory scan
-# Nearest match to the msrv job, not an exact one: vibe-check runs `cargo hack
-# check --rust-version` over every workspace crate with default features,
-# whereas `mise run msrv` checks only the published crates, with all features,
-# against Cargo.lock and a fresh MSRV-aware resolution.
-msrv = true
-semver = false        # CI does not run cargo-semver-checks
-powerset = false      # CI tests hand-picked feature subsets, not the powerset
-coverage = 0          # coverage: cargo llvm-cov runs in CI with no threshold
+docs = false          # rustdoc is not a gate
+deny = false          # no deny.toml
+advisories = false    # advisories are not a gate
+# Off, because it builds with `features` above: karet-session declares 1.92, but
+# its optional `aicommit` feature needs 1.94 (#862). `repo.command.msrv-workspace`
+# runs the same check with default features, and `repo.freshness.msrv` the msrv
+# task.
+msrv = false
+semver = false        # semver is not a gate here
+powerset = false      # feature-subsets tests hand-picked subsets instead
+coverage = 0          # coverage: a report with no threshold
 unused-deps = false
 
 [repo]
-commits = "conventional"  # the `commits` job runs convco on the PR range
-actions = []              # CI runs neither actionlint nor zizmor
-shell = []                # CI does not run shellcheck
-toml = "none"             # CI does not check TOML formatting
-typos = false             # CI does not spell-check
-deps = "none"             # CI does not scan dependencies for vulnerabilities
+commits = "conventional"  # convco on the pull request's commits (.versionrc)
+actions = []              # neither actionlint nor zizmor is a gate
+shell = []                # shellcheck is not a gate
+toml = "none"             # TOML formatting is not a gate
+typos = false             # spelling is not a gate
+deps = "none"             # dependency vulnerabilities are not a gate
 
-# The ci.yml gates vibe-check has no builtin for. vibe-check runs no arbitrary
-# commands, but a freshness check fails when its command exits non-zero as well
-# as when it leaves a diff, so these run the same mise tasks ci.yml does.
-# Freshness checks run one at a time after every other check, which is slower
-# than ci.yml, where they share one job.
-[[repo.freshness]]
+# The gates with no builtin run their mise task. `--skip-tools` keeps mise from
+# first building every `[tools]` entry from crates.io, which none of them needs.
+# `group = "cargo"` runs a command one at a time with the other cargo checks,
+# which share `target/`.
+[[repo.command]]
 name = "file-lines"
-# xtask shells out to tokei; `--skip-tools` would leave it uninstalled. The
+# xtask shells out to tokei, which `--skip-tools` leaves uninstalled. The
 # version matches the `cargo:tokei` pin in mise.toml, as a prebuilt binary.
 command = ["mise", "x", "aqua:XAMPPRocky/tokei@12.1.2", "--", "mise", "run", "--skip-tools", "file-lines"]
+group = "cargo"
 
-[[repo.freshness]]
+[[repo.command]]
 name = "publish-closure"
 command = ["mise", "run", "--skip-tools", "publish-closure"]
+group = "cargo"
 
-[[repo.freshness]]
+[[repo.command]]
 name = "publish-ready"
 command = ["mise", "run", "--skip-tools", "publish-ready"]
+group = "cargo"
 
-# rust.fmt in rc.1 runs the stable rustfmt, which ignores rustfmt.toml's
-# nightly-only import options. Rewriting with the nightly rustfmt, as
-# `mise run format` does, leaves a diff wherever format-check would fail.
-[[repo.freshness]]
-name = "format-nightly"
-command = ["mise", "run", "--skip-tools", "format"]
-
-[[repo.freshness]]
+[[repo.command]]
 name = "build-lean"
 command = ["mise", "run", "--skip-tools", "build-lean"]
+group = "cargo"
 
-[[repo.freshness]]
+[[repo.command]]
 name = "feature-subsets"
 command = ["mise", "run", "--skip-tools", "feature-subsets"]
+group = "cargo"
 
-# rust.msrv checks every crate at its own rust-version, locked only. The msrv
-# job checks the published crates with all features, against Cargo.lock and a
-# fresh MSRV-aware resolution; the task restores Cargo.lock when it is done.
+# Every workspace crate, published or not, builds at its own rust-version. The
+# msrv task below covers only the published ones, so not the app.
+[[repo.command]]
+name = "msrv-workspace"
+command = ["mise", "x", "github:taiki-e/cargo-hack@0.6.48", "--", "cargo", "hack", "check", "--rust-version", "--workspace", "--locked"]
+group = "cargo"
+
+# A freshness check, not a command: the task rewrites Cargo.lock while it runs
+# (and puts it back), so nothing else may run beside it.
 [[repo.freshness]]
 name = "msrv"
 command = ["mise", "run", "--skip-tools", "msrv"]

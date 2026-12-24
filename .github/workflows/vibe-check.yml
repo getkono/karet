@@ -1,0 +1,35 @@
+# The merge gate. Which checks run is decided in vibe-check.toml; this file only
+# checks out the repository, runs them, and keeps the coverage report.
+name: vibe-check
+
+on:
+  push:
+    branches: [master]
+  # Stacked pull requests target another feature branch until their parent merges.
+  # Run the same checks for those bases instead of waiting for a retarget to master.
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  vibe-check:
+    runs-on: ubuntu-latest
+    steps:
+      # Full history: vibe-check finds the merge base itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: getkono/vibe-check@e64013b0fd94cd5e3edbad9531cf13f2111bbc0f # v0.2.0
+        id: vibe-check
+      # The output is empty when `rust.coverage` wrote no report here: a test
+      # failed, or an earlier run of the same tree already passed and its cached
+      # result was reused (that run holds the artifact).
+      - name: Upload coverage artifact
+        if: always() && steps.vibe-check.outputs.coverage-lcov != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: ${{ steps.vibe-check.outputs.coverage-lcov }}
+          if-no-files-found: error

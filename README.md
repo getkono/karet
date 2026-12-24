@@ -208,8 +208,10 @@ hk install          # git hooks
 cargo run -- .
 ```
 
-`mise tasks` lists the tasks. `mise run verify` is the merge gate, run by both CI
-and the pre-push hook. Conventions are in [`AGENTS.md`](AGENTS.md).
+`mise tasks` lists the tasks. `mise run verify` is the merge gate: the
+pre-push hook runs it, and CI runs the same gates through
+[vibe-check](https://github.com/getkono/vibe-check). Conventions are in
+[`AGENTS.md`](AGENTS.md).
 
 ## Versioning and releases
 
