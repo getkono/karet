@@ -57,8 +57,9 @@ impl Pending {
         self.visible_at(Instant::now())
     }
 
-    /// [`Self::visible`] as of `now`.
-    fn visible_at(self, now: Instant) -> bool {
+    /// [`Self::visible`] as of `now`, for a surface that is given its frame's time.
+    #[must_use]
+    pub(crate) fn visible_at(self, now: Instant) -> bool {
         self.elapsed_since(now) >= LOADING_REVEAL_DELAY
     }
 

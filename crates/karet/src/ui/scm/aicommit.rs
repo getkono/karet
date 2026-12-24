@@ -73,7 +73,7 @@ pub(super) fn chip(app: &App, now: Instant, style: IconStyle) -> Option<Chip> {
         AiCommitState::Generating { since, .. } => {
             // Below the shared reveal delay the chip keeps saying whatever it
             // said before, so a fast generation never flashes a spinner.
-            if !since.visible() {
+            if !since.visible_at(now) {
                 return idle_chip(app, mark);
             }
             let spinner = Spinner::new(style).frame(since.elapsed_since(now));
@@ -238,7 +238,8 @@ mod tests {
 
     #[test]
     fn a_fast_generation_never_flashes_a_spinner() {
-        let now = Instant::now();
+        // A frame time well behind the real clock: only `now` may decide.
+        let now = Instant::now() - 2 * crate::pending::LOADING_REVEAL_DELAY;
         let app = app_with(
             AiCommitState::Generating {
                 request: karet_session::RequestId(1),
