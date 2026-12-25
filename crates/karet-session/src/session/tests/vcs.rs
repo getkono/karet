@@ -388,6 +388,49 @@
 
     #[cfg(unix)]
     #[test]
+    fn a_line_reaches_the_client_while_the_hook_that_printed_it_is_quiet() -> TestResult {
+        let Some((_dir, root, file)) = init_git_repo()? else {
+            // Skip: `git` is not on PATH.
+            return Ok(());
+        };
+        // The hook prints nothing more until the test releases it, which the test
+        // does only once the output has arrived. Its own limit is past the test's
+        // deadline, and only there so that a failing run leaves no hook behind.
+        // Two lines, because a sender that looks at the clock only when a line
+        // arrives still sends the first one if `git` was slow to start.
+        hook(
+            &root,
+            "echo starting\necho running tests\ni=0\n\
+             while [ ! -e .git/release ] && [ $i -lt 90 ]; do sleep 1; i=$((i + 1)); done\n\
+             touch .git/hook-done",
+        )?;
+        let (mut session, mut events) = staged_session(&root, file)?;
+
+        session.handle(RequestId(2), VcsCommand::Commit {
+            message: "subject".to_string(),
+        });
+        wait_for(&mut events, |ev| {
+            matches!(&ev, Event::CommitOutput { lines }
+                if lines.iter().any(|line| line.text.contains("running tests")))
+            .then_some(())
+        })
+        .ok_or("the line never arrived while the hook was quiet")?;
+        assert!(
+            !root.join(".git/hook-done").exists(),
+            "the line arrived before the hook finished"
+        );
+
+        std::fs::write(root.join(".git/release"), "")?;
+        let seen = drain_commit(&mut events, RequestId(2))?;
+        assert!(
+            seen.iter().any(|ev| matches!(ev, Event::Committed { .. })),
+            "and the commit went through afterwards: {seen:?}"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_refused_commit_reports_the_failure_and_keeps_what_the_hook_printed() -> TestResult {
         let Some((_dir, root, file)) = init_git_repo()? else {
             // Skip: `git` is not on PATH.
