@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1](https://github.com/getkono/karet/compare/blameline-v3.0.0...blameline-v3.0.1) - 2026-12-25
+
+### Fixed
+
+- *(session)* stop inline blame from raising error notifications and keep the underlying Git error
+- *(vcs)* open SHA-256 Git repositories
+
+### Other
+
+- float the Rust toolchains and check the MSRV on every pull request ([#840](https://github.com/getkono/karet/pull/840))
+
 ## [3.0.0](https://github.com/getkono/karet/compare/blameline-v2.0.4...blameline-v3.0.0) - 2026-11-14
 
 ### Fixed
