@@ -3,13 +3,24 @@
 //! Split from `vcs_worker.rs` to keep it under the file-size ceiling, and
 //! because a commit is the one job here that owns a live child process.
 
+use std::time::Duration;
+use std::time::Instant;
+
+use karet_vcs::CommitOutputLine;
+
 use super::*;
+
+/// Lines to gather before sending a batch.
+const BATCH: usize = 32;
+/// Longest a line waits for its batch to fill.
+const LINGER: Duration = Duration::from_millis(50);
 
 /// Commit, streaming the hooks' output, then republish the repository's state.
 ///
-/// Output is batched rather than emitted per line: a hook that prints thousands
-/// of lines would otherwise cost thousands of events, and the client collapses
-/// them into one frame anyway.
+/// This thread is blocked inside git for as long as the commit runs, and hears
+/// about output only when there is some. So a second thread owns the batches:
+/// it can send one because time has passed, while the hook or the signer that
+/// `git` waits on prints nothing.
 pub(super) fn run_commit(
     root: &Option<PathBuf>,
     events: &EventTx,
@@ -18,11 +29,6 @@ pub(super) fn run_commit(
     message: &str,
     cancel: &Cancellation,
 ) {
-    /// Lines to gather before sending a batch.
-    const BATCH: usize = 32;
-    /// Longest a line waits for its batch to fill.
-    const LINGER: std::time::Duration = std::time::Duration::from_millis(50);
-
     let repo = match repository(root) {
         Ok(repo) => repo,
         Err(error) => return events.emit(Some(id), vcs_failure(error)),
@@ -36,23 +42,19 @@ pub(super) fn run_commit(
         move || stop.cancel()
     });
 
-    let mut batch: Vec<karet_vcs::CommitOutputLine> = Vec::new();
-    let mut sent_at = std::time::Instant::now();
-    let result = repo.commit_with_output(message, &stop, &mut |line| {
-        batch.push(line);
-        if batch.len() >= BATCH || sent_at.elapsed() >= LINGER {
-            events.emit(
-                Some(id),
-                Event::CommitOutput {
-                    lines: std::mem::take(&mut batch),
-                },
-            );
-            sent_at = std::time::Instant::now();
-        }
+    // Leaving the scope joins the forwarder, so every line is sent before the
+    // outcome is.
+    let result = std::thread::scope(|scope| {
+        let (sender, lines) = mpsc::channel();
+        scope.spawn(move || {
+            forward_output(&lines, |lines| {
+                events.emit(Some(id), Event::CommitOutput { lines });
+            });
+        });
+        repo.commit_with_output(message, &stop, &mut |line| {
+            let _ = sender.send(line);
+        })
     });
-    if !batch.is_empty() {
-        events.emit(Some(id), Event::CommitOutput { lines: batch });
-    }
     match result {
         Ok(karet_vcs::CommitOutcome::Created(oid)) => {
             events.emit(Some(id), Event::Committed { oid })
@@ -76,4 +78,58 @@ pub(super) fn run_commit(
     let (staged, working) = compute_status(&repo);
     *last_status = Some((staged.clone(), working.clone()));
     events.emit(Some(id), Event::VcsStatus { staged, working });
+}
+
+/// Hand `lines` to `send` in batches until the sending half is dropped.
+///
+/// Output is batched rather than emitted per line: a hook that prints thousands
+/// of lines would otherwise cost thousands of events, and the client collapses
+/// them into one frame anyway. A batch goes out when it holds [`BATCH`] lines or
+/// when its first line has waited [`LINGER`], whichever comes first.
+fn forward_output(
+    lines: &mpsc::Receiver<CommitOutputLine>,
+    mut send: impl FnMut(Vec<CommitOutputLine>),
+) {
+    while let Ok(first) = lines.recv() {
+        let due = Instant::now() + LINGER;
+        let mut batch = vec![first];
+        while batch.len() < BATCH {
+            // Out of time, or out of output: either way this batch is complete,
+            // and the outer `recv` tells the two apart.
+            let Ok(line) = lines.recv_timeout(due.saturating_duration_since(Instant::now())) else {
+                break;
+            };
+            batch.push(line);
+        }
+        send(batch);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use karet_vcs::OutputStream;
+
+    use super::*;
+
+    #[test]
+    fn a_flood_of_output_is_sent_in_full_batches_and_in_order() {
+        let (sender, lines) = mpsc::channel();
+        let printed: Vec<CommitOutputLine> = (0..BATCH * 2 + 6)
+            .map(|n| CommitOutputLine {
+                stream: OutputStream::Stderr,
+                text: n.to_string(),
+            })
+            .collect();
+        for line in &printed {
+            let _ = sender.send(line.clone());
+        }
+        drop(sender);
+
+        let mut batches = Vec::new();
+        forward_output(&lines, |batch| batches.push(batch));
+
+        let sizes: Vec<usize> = batches.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [BATCH, BATCH, 6]);
+        assert_eq!(batches.concat(), printed);
+    }
 }
