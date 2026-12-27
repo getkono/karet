@@ -21,9 +21,9 @@ name: Release-plz
 #      Publishing cannot create a crate that has never been published.
 #   2. Configure a Trusted Publisher for each crate on crates.io, pointing at
 #      this repo + workflow (`release.yml`). Then no registry token is needed.
-#   3. (Recommended) add a RELEASE_PLZ_TOKEN secret (fine-grained PAT or GitHub
-#      App token, Contents + Pull-requests: write) so the release PR triggers CI.
-#      Without it the workflow falls back to GITHUB_TOKEN (release PR won't run CI).
+#   3. Install the release GitHub App on this repo (Contents + Pull requests: write)
+#      and set the RELEASE_APP_CLIENT_ID variable and RELEASE_APP_PRIVATE_KEY secret.
+#      It opens the release PR, so that CI runs on it. Without it there is no release PR.
 #   4. (Homebrew) add a HOMEBREW_TAP_TOKEN secret (fine-grained PAT, Contents:
 #      write on getkono/homebrew-tap). Until it exists the update-tap job is a
 #      clean no-op, so releases never fail on account of it.
@@ -73,10 +73,8 @@ jobs:
         with:
           command: release
         env:
-          # Prefer a PAT/App token (so the Release shows the maintainer as author);
-          # fall back to the built-in token so the workflow still works before the
-          # secret exists. crates.io auth is OIDC (id-token), not this token.
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          # crates.io auth is OIDC (id-token), not this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Open/update the release PR (bumped version + changelog) for the next release.
   # Runs AFTER the release job: release-plz derives the next version by diffing the
@@ -85,14 +83,21 @@ jobs:
     name: Release PR
     needs: release-plz-release
     runs-on: ubuntu-latest
-    if: ${{ github.repository_owner == 'getkono' && github.event_name == 'push' }}
+    if: ${{ github.repository_owner == 'getkono' && github.event_name == 'push' && vars.RELEASE_APP_CLIENT_ID != '' }}
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     concurrency:
       group: release-plz-${{ github.ref }}
       cancel-in-progress: false
     steps:
+      # The release app opens the pull request: one opened with GITHUB_TOKEN would not start CI.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -104,9 +109,7 @@ jobs:
         with:
           command: release-pr
         env:
-          # A PAT (not the built-in GITHUB_TOKEN) lets CI run on the release PR so
-          # branch protection can gate it. Falls back until the secret is added.
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
 
   # ── Prebuilt binaries + Homebrew tap ──────────────────────────────────────
   # Only run when the release job above actually cut a release.
