@@ -395,7 +395,7 @@ mod tests {
         assert_ne!(halved, whole);
         assert!(places_in_the_current_box(&app, &output));
 
-        app.dispatch(Command::ResizePaneLeft);
+        app.dispatch(Command::ResizePaneRight);
         let output = output_at(&mut app, 100, 30);
         assert_ne!(app.last_frame.image_area(), halved);
         assert!(places_in_the_current_box(&app, &output));
