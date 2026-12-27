@@ -215,8 +215,8 @@ impl App {
             terminal_frame: super::terminal::TerminalFrame::default(),
             #[cfg(feature = "terminal")]
             tasks: super::tasks::TaskRuns::default(),
+            #[cfg(any(feature = "images", feature = "pdf"))]
             shown_image: None,
-            shown_page: 0,
             shown_graphics_caret: None,
             graphics_caret_blink_epoch: Instant::now(),
             should_quit: false,

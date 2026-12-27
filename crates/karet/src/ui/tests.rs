@@ -13,6 +13,9 @@ use crate::app::CommitInput;
 
 #[path = "tests/commit_graph.rs"]
 mod commit_graph;
+#[cfg(feature = "images")]
+#[path = "tests/image_fit.rs"]
+mod image_fit;
 #[path = "tests/merge_conflict.rs"]
 mod merge_conflict;
 #[path = "tests/save_mark.rs"]

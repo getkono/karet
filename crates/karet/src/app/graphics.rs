@@ -9,6 +9,10 @@ use base64::Engine as _;
 use karet_editor::resolve_folds;
 use karet_fileview::image;
 use karet_fileview::image::GraphicsProtocol;
+#[cfg(any(feature = "images", feature = "pdf"))]
+use karet_session::ViewId;
+#[cfg(any(feature = "images", feature = "pdf"))]
+use ratatui::layout::Rect;
 
 use crate::app::App;
 use crate::app::GRAPHICS_CARET_BLINK_INTERVAL;
@@ -19,6 +23,23 @@ use crate::tab::TabKind;
 /// markdown preview's images use, so deleting one never deletes the other.
 #[cfg(any(feature = "images", feature = "pdf"))]
 const TAB_IMAGE_ID: u32 = 0x4b41_5202;
+
+/// The image or PDF page an image tab has on the terminal, and where. It is sent
+/// again whenever any of this changes.
+#[cfg(any(feature = "images", feature = "pdf"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ShownImage {
+    /// The view the image belongs to: stable, so a focus switch is seen as a change.
+    view: ViewId,
+    /// The document page shown, since paging leaves the view unchanged; `0` for an image.
+    page: usize,
+    /// The cells the image is scaled into.
+    area: Rect,
+    /// The main content area around it. A terminal resize clears the screen, and the
+    /// image with it, even when the image's own box lands on the same cells; this
+    /// changes with every such resize.
+    main_rect: Rect,
+}
 
 /// Stable Kitty image id used only for the graphical editor caret.
 const CARET_IMAGE_ID: u32 = 0x4b41_5201;
@@ -124,48 +145,10 @@ impl App {
         // (`images`/`pdf`); the graphical text caret below is independent of it.
         #[cfg(any(feature = "images", feature = "pdf"))]
         {
-            // The image, if any, belongs to the focused pane's active tab (keyed by
-            // its stable ViewId so a focus switch re-transmits correctly). Documents
-            // also key on the current page so paging re-transmits under an unchanged
-            // ViewId.
-            let current = self.tabs.get(self.active).map(|t| t.view);
-            let current_page = match self.tabs.get(self.active).map(|t| &t.kind) {
-                #[cfg(feature = "pdf")]
-                Some(TabKind::Document { page, .. }) => *page,
-                _ => 0,
-            };
-            // The pixels live directly on an image tab, or in a document's page cache.
-            let image = match self.tabs.get(self.active).map(|t| &t.kind) {
-                #[cfg(feature = "images")]
-                Some(TabKind::Image { image, .. }) => Some(image),
-                #[cfg(feature = "pdf")]
-                Some(TabKind::Document {
-                    rendered: Some((_, image)),
-                    ..
-                }) => Some(image),
-                _ => None,
-            };
-            match self.last_frame.image_area() {
-                Some(area) if self.shown_image != current || self.shown_page != current_page => {
-                    let _ = write!(stdout, "{}", image::kitty_delete_image(TAB_IMAGE_ID));
-                    let _ = write!(stdout, "\x1b[{};{}H", area.y + 1, area.x + 1);
-                    if let Some(image) = image {
-                        let _ = write!(
-                            stdout,
-                            "{}",
-                            image.kitty_escape_with_id(TAB_IMAGE_ID, area.width, area.height)
-                        );
-                    }
-                    let _ = stdout.flush();
-                    self.shown_image = current;
-                    self.shown_page = current_page;
-                },
-                None if self.shown_image.is_some() => {
-                    let _ = write!(stdout, "{}", image::kitty_delete_image(TAB_IMAGE_ID));
-                    let _ = stdout.flush();
-                    self.shown_image = None;
-                },
-                _ => {},
+            let output = self.tab_image_output();
+            if !output.is_empty() {
+                let _ = write!(stdout, "{output}");
+                let _ = stdout.flush();
             }
         }
 
@@ -183,6 +166,47 @@ impl App {
             },
             _ => {},
         }
+    }
+
+    /// The Kitty escapes that make the terminal show the image the frame just drawn
+    /// reserved a box for: empty while that image is already in place, and a delete
+    /// alone once no image is on screen.
+    #[cfg(any(feature = "images", feature = "pdf"))]
+    fn tab_image_output(&mut self) -> String {
+        // The image, if any, belongs to the focused pane's active tab. Its pixels live
+        // directly on an image tab, or in a document's page cache.
+        let next = self.last_frame.image_area().and_then(|area| {
+            let tab = self.tabs.get(self.active)?;
+            let (page, image) = match &tab.kind {
+                #[cfg(feature = "images")]
+                TabKind::Image { image, .. } => (0, image),
+                #[cfg(feature = "pdf")]
+                TabKind::Document {
+                    page,
+                    rendered: Some((_, image)),
+                    ..
+                } => (*page, image),
+                _ => return None,
+            };
+            let shown = ShownImage {
+                view: tab.view,
+                page,
+                area,
+                main_rect: self.last_frame.main_rect,
+            };
+            Some((shown, image))
+        });
+        let shown = next.as_ref().map(|(shown, _)| *shown);
+        if shown == self.shown_image {
+            return String::new();
+        }
+        let mut output = image::kitty_delete_image(TAB_IMAGE_ID);
+        if let Some((ShownImage { area, .. }, image)) = next {
+            output.push_str(&format!("\x1b[{};{}H", area.y + 1, area.x + 1));
+            output.push_str(&image.kitty_escape_with_id(TAB_IMAGE_ID, area.width, area.height));
+        }
+        self.shown_image = shown;
+        output
     }
 
     pub(super) fn active_graphics_caret(&self) -> Option<GraphicsCaret> {
@@ -302,5 +326,150 @@ mod tests {
         assert_eq!(&rgba[..4], &[235, 239, 245, 255]);
         let transparent = usize::from(CARET_BAR_WIDTH) * 4;
         assert_eq!(&rgba[transparent..transparent + 4], &[0, 0, 0, 0]);
+    }
+
+    /// An app on a Kitty terminal showing one wide image tab, and that tab's output
+    /// for its first frame.
+    #[cfg(feature = "images")]
+    fn app_showing_image() -> (App, String) {
+        let mut app = crate::app::tests::support::app();
+        app.caps.graphics = GraphicsProtocol::Kitty;
+        app.push_tab(image_tab("wide.png"));
+        let first = output_at(&mut app, 100, 30);
+        (app, first)
+    }
+
+    #[cfg(feature = "images")]
+    fn image_tab(name: &str) -> crate::tab::Tab {
+        crate::tab::Tab::new(
+            name.to_owned(),
+            TabKind::Image {
+                path: name.into(),
+                image: image::Image::from_rgba(vec![255; 40 * 10 * 4], 40, 10),
+            },
+        )
+    }
+
+    /// Draw a frame of the given size, then take what it needs sent to the terminal.
+    #[cfg(any(feature = "images", feature = "pdf"))]
+    fn output_at(app: &mut App, width: u16, height: u16) -> String {
+        let _ = crate::app::tests::support::frame(app, width, height);
+        app.tab_image_output()
+    }
+
+    /// Whether `output` deletes the old image, then draws one into the current box.
+    #[cfg(feature = "images")]
+    fn places_in_the_current_box(app: &App, output: &str) -> bool {
+        let area = app.last_frame.image_area().unwrap_or_default();
+        output.starts_with(&format!(
+            "{}\x1b[{};{}H\x1b_G",
+            image::kitty_delete_image(TAB_IMAGE_ID),
+            area.y + 1,
+            area.x + 1
+        )) && output.contains(&format!(
+            "i={TAB_IMAGE_ID},f=32,s=40,v=10,c={},r={},",
+            area.width, area.height
+        ))
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn a_tab_image_is_sent_once_while_nothing_moves() {
+        let (mut app, first) = app_showing_image();
+        assert!(places_in_the_current_box(&app, &first));
+        assert_eq!(output_at(&mut app, 100, 30), "");
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn a_split_and_a_moved_divider_place_the_tab_image_again() {
+        use crate::command::Command;
+
+        let (mut app, _) = app_showing_image();
+        let whole = app.last_frame.image_area();
+        // The split focuses its new pane, so focus goes back to the image's.
+        app.dispatch(Command::SplitRight);
+        app.dispatch(Command::FocusNextPane);
+        let output = output_at(&mut app, 100, 30);
+        let halved = app.last_frame.image_area();
+        assert_ne!(halved, whole);
+        assert!(places_in_the_current_box(&app, &output));
+
+        app.dispatch(Command::ResizePaneLeft);
+        let output = output_at(&mut app, 100, 30);
+        assert_ne!(app.last_frame.image_area(), halved);
+        assert!(places_in_the_current_box(&app, &output));
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn a_resize_places_the_tab_image_again_even_in_an_unchanged_box() {
+        let (mut app, _) = app_showing_image();
+        // Centring rounds down, so these two heights put the box on the same rows. The
+        // terminal erased the image between them all the same.
+        let _ = output_at(&mut app, 100, 33);
+        let before = app.last_frame.image_area();
+        let output = output_at(&mut app, 100, 34);
+        assert_eq!(app.last_frame.image_area(), before);
+        assert!(places_in_the_current_box(&app, &output));
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn another_image_in_the_same_box_replaces_the_first() {
+        let (mut app, _) = app_showing_image();
+        let before = app.last_frame.image_area();
+        app.push_tab(image_tab("other.png"));
+        let output = output_at(&mut app, 100, 30);
+        assert_eq!(app.last_frame.image_area(), before);
+        assert!(places_in_the_current_box(&app, &output));
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn leaving_an_image_tab_deletes_the_image_once() {
+        let (mut app, _) = app_showing_image();
+        app.push_tab(crate::app::tests::support::text_tab("t.rs", "x"));
+        assert_eq!(
+            output_at(&mut app, 100, 30),
+            image::kitty_delete_image(TAB_IMAGE_ID)
+        );
+        assert_eq!(output_at(&mut app, 100, 30), "");
+    }
+
+    #[cfg(feature = "pdf")]
+    #[test]
+    fn a_turned_page_is_sent_though_its_box_is_the_same() -> Result<(), karet_pdf::PdfError> {
+        const PDF: &[u8] = b"%PDF-1.4\n\
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n\
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n\
+4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n\
+trailer<</Size 5/Root 1 0 R>>\n%%EOF";
+        let doc = karet_pdf::Document::load(PDF.to_vec())?;
+        let mut app = crate::app::tests::support::app();
+        app.caps.graphics = GraphicsProtocol::Kitty;
+        app.push_tab(crate::tab::Tab::new(
+            "doc.pdf",
+            TabKind::Document {
+                path: "doc.pdf".into(),
+                page_count: doc.page_count(),
+                doc,
+                page: 0,
+                rendered: None,
+                outline: Vec::new(),
+            },
+        ));
+        assert!(!output_at(&mut app, 100, 30).is_empty());
+        assert_eq!(output_at(&mut app, 100, 30), "");
+        let before = app.last_frame.image_area();
+        if let Some(TabKind::Document { page, .. }) =
+            app.tabs.get_mut(app.active).map(|tab| &mut tab.kind)
+        {
+            *page = 1;
+        }
+        assert!(output_at(&mut app, 100, 30).contains(&format!("a=T,i={TAB_IMAGE_ID},")));
+        assert_eq!(app.last_frame.image_area(), before);
+        Ok(())
     }
 }

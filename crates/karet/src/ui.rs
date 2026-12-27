@@ -54,7 +54,7 @@ use karet_fileview::image::GraphicsProtocol;
 use karet_fileview::image::Image;
 #[cfg(feature = "images")]
 use karet_fileview::image::ImageWidget;
-#[cfg(feature = "pdf")]
+#[cfg(any(feature = "images", feature = "pdf"))]
 use karet_fileview::image::fit_rect;
 use karet_fileview::viewer::Placeholder;
 use karet_markdown::WrappedDocument;
