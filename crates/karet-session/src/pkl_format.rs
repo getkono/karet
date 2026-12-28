@@ -34,7 +34,8 @@ use crate::lsp::FormattingScope;
 use crate::lsp::LspUpdate;
 
 /// `pkl format`'s exit status when the input was not formatted yet. The
-/// formatted text is on stdout all the same, so it is a success here.
+/// formatted text is on stdout all the same, so it is a success here. A status
+/// of 0 means the input was formatted already.
 const EXIT_REFORMATTED: i32 = 11;
 
 /// How often a running formatter is checked for having finished.
@@ -219,6 +220,14 @@ fn run(program: &OsStr, job: &PklJob) -> Result<Option<String>, PklError> {
     if formatted.trim().is_empty() {
         // Never replace a document with nothing on a program's say-so.
         return Err(PklError::NoOutput);
+    }
+    if status.success() {
+        return Ok(None);
+    }
+    // Pkl 0.30.0 and 0.30.1 print a newline after the text, which itself always
+    // ends in exactly one.
+    if formatted.ends_with("\n\n") {
+        formatted.pop();
     }
     Ok((formatted != job.text).then_some(formatted))
 }

@@ -126,6 +126,54 @@
         Ok(())
     }
 
+    /// Pkl 0.30.0 and 0.30.1 print a newline after the text, whether or not
+    /// they changed anything. It never reaches the document.
+    #[cfg(unix)]
+    #[test]
+    fn the_extra_newline_of_early_pkl_versions_is_dropped() -> TestResult {
+        for (text, script) in [
+            ("a = 1\n", "cat\necho\n"),
+            ("a   =   1\n", "sed 's/  */ /g'\necho\nexit 11\n"),
+        ] {
+            let mut pkl = PklFixture::scripted(text, script)?;
+            pkl.save(2);
+            pkl.answer()?;
+            assert!(saved(&mut pkl.events), "{text:?}");
+            assert_eq!(pkl.on_disk(), "a = 1\n", "{text:?}");
+        }
+        Ok(())
+    }
+
+    /// `"[pkl]": { "formatOnSave": false }` keeps a save from starting `pkl`:
+    /// the save is written at once, and nothing waits for an answer.
+    #[cfg(unix)]
+    #[test]
+    fn a_pkl_override_turns_the_formatter_off_for_saves() -> TestResult {
+        let messy = "a   =   1\n";
+        let mut pkl = PklFixture::scripted(messy, COLLAPSE_SPACES)?;
+        let selector = LanguageSelector::from_language("pkl").ok_or("no pkl selector")?;
+        pkl.session.adopt_settings(|settings| {
+            settings.editor.language_overrides.insert(
+                selector,
+                EditorOverride {
+                    format_on_save: Some(false),
+                    ..EditorOverride::default()
+                },
+            );
+        });
+
+        pkl.save(2);
+        assert!(saved(&mut pkl.events), "the save waits for nothing");
+        assert!(pkl.session.pending_format_saves.is_empty());
+        assert_eq!(pkl.on_disk(), messy);
+
+        // Formatting by hand still works.
+        pkl.format(3, crate::api::FormatScope::Document);
+        pkl.answer()?;
+        assert_eq!(pkl.buffer(), "a = 1\n");
+        Ok(())
+    }
+
     /// Without `pkl` every save still lands. The first says why nothing was
     /// formatted, tagged with no request because the write answers that; the
     /// rest are quiet. A format asked for by hand always says so.
