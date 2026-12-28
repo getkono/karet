@@ -97,7 +97,7 @@ change.
 | YAML | `yml`, `yaml` |
 | TOML | `toml` |
 | INI | `ini`, `cfg`, `conf` |
-| Pkl | `pkl` |
+| Pkl | `pkl` (formatted by the installed `pkl`, see [configuration](configuration.md#pkl)) |
 | Properties / dotenv | `properties`, `.env` |
 | SQL | `sql` |
 | GraphQL | `graphql`, `gql` |

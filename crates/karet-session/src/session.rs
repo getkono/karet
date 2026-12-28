@@ -458,6 +458,8 @@ pub(crate) struct Session {
     lsp_registry_rx: Option<mpsc::UnboundedReceiver<crate::lsp_registry::RegistryUpdate>>,
     /// Saves waiting on `textDocument/formatting` before the disk write.
     pending_format_saves: HashMap<RequestId, PendingFormatSave>,
+    /// The external Pkl formatter (see [`crate::pkl_format`]).
+    pkl_formatter: crate::pkl_format::PklFormatter,
     /// Exact-root public-GitHub identity, when this workspace is eligible.
     #[cfg(feature = "github")]
     github_repository: Option<karet_github::RepositoryIdentity>,

@@ -588,7 +588,7 @@ fn identifier_at(buffer: &TextBuffer, position: LineCol) -> Option<RenameTarget>
 pub(super) const NO_FORMATTER: &str = "format: nothing formats this file";
 
 /// The refusal when nothing can format a selection asked to be formatted: the
-/// built-in formatter only ever rewrites a whole document.
+/// session's own formatters only ever rewrite a whole document.
 pub(super) const NO_RANGE_FORMATTER: &str =
     "format selection: nothing formats selections in this file";
 
@@ -603,8 +603,8 @@ pub(super) const FORMAT_OVERLAP: &str =
 impl Session {
     /// Serve [`LspCommand::Format`](crate::api::LspCommand::Format): hand the document, or its selected ranges, to
     /// the formatter its language names -- the same choice a save makes --
-    /// and fall back on the built-in formatter for a whole document when no
-    /// server runs for it.
+    /// and fall back on the external or built-in formatter for a whole
+    /// document when no server runs for it.
     pub(super) fn format(&mut self, id: RequestId, request: FormatRequest) {
         let doc_id = request.doc;
         let Some(doc) = Self::doc_or_report(&self.store, &self.events, id, doc_id) else {
@@ -657,7 +657,7 @@ impl Session {
         }
         if !formatted {
             // The server refused (and said so), failed, or was unreachable:
-            // the built-in formatter is the only one left to ask.
+            // the session's own formatters are the only ones left to ask.
             self.format_without_server(request, doc_id, scope, false);
             return;
         }
@@ -667,8 +667,8 @@ impl Session {
         self.apply_requested_format(request, doc_id, edits);
     }
 
-    /// Format with the session's own formatter where no server did: a whole
-    /// document only, and only a language it formats. With `report`, say so
+    /// Format with the session's own formatter, external or built in, where no
+    /// server did: a whole document only, and only a language it formats. With `report`, say so
     /// when it cannot; a server's refusal has already said why.
     fn format_without_server(
         &mut self,
@@ -677,6 +677,9 @@ impl Session {
         scope: &FormattingScope,
         report: bool,
     ) {
+        if self.begin_external_format(id, doc_id, scope, None) {
+            return;
+        }
         let builtin = *scope == FormattingScope::Document
             && self
                 .store

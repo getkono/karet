@@ -66,9 +66,9 @@ Keys use the VS Code / Zed camelCase style. Defaults shown.
 | `autoClosingQuotes` | `"always"`\|`"languageDefined"`\|`"never"` | `"languageDefined"` | The same for quotes. The language decides which quotes pair: `"` everywhere, `'` only where it is always a quote (not in Rust, whose lifetimes start with one, nor in Markdown or plain text), and `` ` `` in JavaScript, TypeScript, Go, shell and Markdown. `"languageDefined"` also leaves a quote alone inside a string or comment, and straight after a letter, digit or `_` (`don't`). |
 | `trimTrailingWhitespace` | bool | `true` | Strip trailing whitespace on save, except by *Save without Formatting*. |
 | `insertFinalNewline` | bool | `true` | Ensure a trailing newline on save, except by *Save without Formatting*. |
-| `formatOnSave` | bool | `true` | Format before writing the file, using the language server's `textDocument/formatting` when the server offers it and the built-in formatter otherwise. Honours the per-language override. The write waits for the formatter for up to `formatOnSaveTimeout` (a little longer if the sweep that enforces it has just run); the tab shows a spinner once a save runs past a second. A formatter that fails, declines, or overruns that costs the formatting, never the save. The `afterDelay` autosave is excluded, so a reformat never lands mid-edit, and so is *Save without Formatting* (`Ctrl+K Ctrl+S`); every other save formats. A server that asks for will-save edits (`textDocument/willSaveWaitUntil`) has them applied first, on those same saves, whether or not this is on, within the same timeout. |
+| `formatOnSave` | bool | `true` | Format before writing the file, using the language server's `textDocument/formatting` when the server offers it, and otherwise the built-in formatter (TOML) or the installed `pkl` (Pkl, see [below](#pkl)). Honours the per-language override. The write waits for the formatter for up to `formatOnSaveTimeout` (a little longer if the sweep that enforces it has just run); the tab shows a spinner once a save runs past a second. A formatter that fails, declines, or overruns that costs the formatting, never the save. The `afterDelay` autosave is excluded, so a reformat never lands mid-edit, and so is *Save without Formatting* (`Ctrl+K Ctrl+S`); every other save formats. A server that asks for will-save edits (`textDocument/willSaveWaitUntil`) has them applied first, on those same saves, whether or not this is on, within the same timeout. |
 | `formatOnType` | bool | `false` | Apply the language server's on-type formatting (`textDocument/onTypeFormatting`) after typing one of its trigger characters, such as `}` or Enter. Honours the per-language override; *Toggle Format on Type* flips it for the session. The edits are dropped, never misplaced, when typing has moved on before the server answers. |
-| `formatOnSaveTimeout` | number | `10000` | Milliseconds a save waits on the language server's formatter before writing the file unformatted. Accepts `1`–`30000`: the ceiling is the language-server request timeout, past which no answer can arrive. A value outside that range is reported as an invalid `editor` section, like any other malformed editor setting. Global only; not a per-language override. |
+| `formatOnSaveTimeout` | number | `10000` | Milliseconds a save waits on the formatter, a language server's or `pkl format`, before writing the file unformatted. Accepts `1`–`30000`: the ceiling is the language-server request timeout, past which no answer can arrive. A value outside that range is reported as an invalid `editor` section, like any other malformed editor setting. Global only; not a per-language override. |
 | `semanticComments` | object | enabled | Codetag highlighting (`enabled`, `tags`). |
 | `completion` | object | enabled | LSP completion (`enabled`, `autoTrigger`). |
 | `inlineCompletion` | object | enabled | Ghost text (`enabled`): what a server offering LSP 3.18 inline completions -- such as `copilot-language-server`, see [language servers](language-servers.md#inline-completions-copilot) -- proposes at the caret, asked for once typing pauses and drawn dimmed after it. `Tab` accepts it, `Ctrl+Right` accepts one word, `Esc` dismisses it, and `Alt+]` / `Alt+[` cycle the proposals (or ask for some when none is shown). Honours the per-language override (`"[markdown]": { "inlineCompletion": { "enabled": false } }`). Nothing is asked where no attached server offers it. |
@@ -155,6 +155,18 @@ To skip formatting for one save, use *Save without Formatting* (`Ctrl+K Ctrl+S`)
 the buffer exactly as it stands, with no formatter, no will-save edits from a language
 server, and no `trimTrailingWhitespace` or `insertFinalNewline` cleanup. The `eol` and
 `encoding` the file is written with still apply.
+
+#### Pkl
+
+When no language server formats a Pkl file, karet runs `pkl format` from the `pkl` on
+`PATH`, in the file's own directory, so a version manager picks the project's version.
+It applies to format-on-save and *Format Document*; `pkl format` takes whole files, so
+*Format Selection* is refused. The command needs Pkl 0.30 or later.
+
+Without `pkl` the file is saved unformatted, and the first such save of a session says
+so. A file `pkl` cannot parse is also saved as it stands, without a notice; *Format
+Document* shows the reason. To leave Pkl files alone, set
+`"[pkl]": { "formatOnSave": false }`.
 
 #### Modal editing (`editor.keymap`)
 

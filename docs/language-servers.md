@@ -18,6 +18,9 @@ pinned taplo version is kept. Independently of any server, karet also bundles
 taplo's formatter as a fallback (`toml.format`), honoring the workspace
 `.taplo.toml`.
 
+Pkl files are formatted by the installed `pkl` (`pkl format`) when no language server
+formats them; see [the settings reference](configuration.md#pkl).
+
 
 karet resolves a provider separately for every open document:
 
