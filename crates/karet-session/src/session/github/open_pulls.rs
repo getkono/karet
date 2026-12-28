@@ -153,6 +153,8 @@ mod tests {
             let status = Command::new("git")
                 .args(args)
                 .current_dir(dir.path())
+                .env_remove("GIT_CONFIG_COUNT")
+                .env_remove("GIT_CONFIG_PARAMETERS")
                 .status()
                 .map_err(|error| error.to_string())?;
             status

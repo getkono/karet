@@ -601,6 +601,8 @@ mod tests {
         let status = std::process::Command::new("git")
             .args(["init", "-q"])
             .current_dir(path)
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .status()?;
         if !status.success() {
             return Err(std::io::Error::other("git init failed").into());

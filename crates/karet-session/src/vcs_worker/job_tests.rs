@@ -50,6 +50,8 @@ fn git(root: &Path, args: &[&str]) -> TestResult {
         ])
         .args(args)
         .current_dir(root)
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
         .status()?;
     if status.success() {
         Ok(())

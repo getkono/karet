@@ -22,6 +22,8 @@ async fn local_backend_reports_both_merge_conflict_sides() -> Result<(), Box<dyn
         std::process::Command::new("git")
             .args(args)
             .current_dir(dir.path())
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .status()
     };
     let git_ok = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {

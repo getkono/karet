@@ -17,7 +17,8 @@ fn have_git() -> bool {
     Command::new("git").arg("--version").output().is_ok()
 }
 
-/// Run a git subcommand in `dir` with a fixed identity (no global/system config).
+/// Run a git subcommand in `dir` with a fixed identity (no global, system or
+/// environment-supplied config).
 fn git(dir: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
     let ok = Command::new("git")
         .args(args)
@@ -30,6 +31,8 @@ fn git(dir: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
         .env("GIT_COMMITTER_DATE", AUTHOR_DATE)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
         .status()?
         .success();
     if ok {
@@ -189,6 +192,8 @@ fn no_repository_and_a_bare_repository_report_not_a_repository() -> TestResult {
         .current_dir(plain.path())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
         .output()?
         .status
         .success();

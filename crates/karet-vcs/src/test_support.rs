@@ -20,7 +20,9 @@ impl Drop for TestRepo {
 
 /// Runs a fixture `git` command isolated from the developer's global and system
 /// configuration, so a user's `init.defaultBranch`, hooks path, signing, or aliases
-/// cannot change what a fixture builds. Returns trimmed stdout, or the trimmed
+/// cannot change what a fixture builds. Config the environment supplies is dropped
+/// too: it outranks the repository's own, so it would replace the identity and
+/// signing key a fixture sets. Returns trimmed stdout, or the trimmed
 /// stderr as [`VcsError::Git`].
 pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, VcsError> {
     let output = Command::new("git")
@@ -28,6 +30,8 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, VcsError> {
         .current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", null_device())
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
         .env("GIT_EDITOR", "true")
         .output()
         .map_err(|error| VcsError::Git(error.to_string()))?;
@@ -112,4 +116,51 @@ pub(crate) fn bare_remote(name: &str) -> Result<TestRepo, VcsError> {
     let repo = scratch_dir(&format!("{name}-bare"))?;
     git(&repo.0, &["init", "--bare", "-q"])?;
     Ok(repo)
+}
+
+/// Config supplied through the environment does not reach a fixture's commits.
+///
+/// Git reads it from two places and ranks both above the repository's own config:
+/// `GIT_CONFIG_COUNT` with its numbered keys, and `GIT_CONFIG_PARAMETERS`, which
+/// `git -c` exports to the hooks and programs it runs. This re-runs the tests that
+/// read an identity or signature back, with each set, in a child process because
+/// setting a variable in this one would race the other tests. Falsified by
+/// dropping either `env_remove` from [`git`].
+#[test]
+fn environment_supplied_config_does_not_reach_fixtures() -> Result<(), Box<dyn std::error::Error>> {
+    const FIXTURE_TESTS: &[&str] = &[
+        "detail::tests::commit_detail_reports_message_author_and_committer",
+        // Compiled only with the feature that reads the signer's key.
+        #[cfg(feature = "signature")]
+        "detail::tests::ssh_signed_commit_exposes_a_fingerprint",
+        "log::tests::log_returns_newest_first",
+    ];
+    let numbered: &[(&str, &str)] = &[
+        ("GIT_CONFIG_COUNT", "2"),
+        ("GIT_CONFIG_KEY_0", "user.name"),
+        ("GIT_CONFIG_VALUE_0", "Someone"),
+        ("GIT_CONFIG_KEY_1", "user.signingKey"),
+        ("GIT_CONFIG_VALUE_1", "/nonexistent"),
+    ];
+    let parameters: &[(&str, &str)] = &[(
+        "GIT_CONFIG_PARAMETERS",
+        "'user.name'='Someone' 'user.signingKey'='/nonexistent'",
+    )];
+    let all_passed = format!("{} passed", FIXTURE_TESTS.len());
+    for supplied in [numbered, parameters] {
+        let output = Command::new(std::env::current_exe()?)
+            .arg("--exact")
+            .args(FIXTURE_TESTS)
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .envs(supplied.iter().copied())
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        // The count catches a renamed test, which `--exact` would silently skip.
+        assert!(
+            output.status.success() && stdout.contains(&all_passed),
+            "with {supplied:?}: {stdout}"
+        );
+    }
+    Ok(())
 }

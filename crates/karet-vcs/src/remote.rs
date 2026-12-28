@@ -619,6 +619,8 @@ mod tests {
         let merge = std::process::Command::new("git")
             .args(["merge", "side"])
             .current_dir(&repo.0)
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .output()
             .map_err(|error| VcsError::Git(error.to_string()))?;
         assert!(!merge.status.success());
