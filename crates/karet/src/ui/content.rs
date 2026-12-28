@@ -578,13 +578,15 @@ pub(super) fn draw_pane_content(
         #[cfg(feature = "images")]
         TabKind::Image { image, .. } => {
             if ctx.graphics == GraphicsProtocol::Kitty {
-                // Reserve the area; the app flushes the Kitty escape after drawing.
+                // Paint the pane background so nothing shows through the image's margins.
                 f.render_widget(
                     Block::default()
                         .style(Style::default().bg(theme.role(ThemeRole::Background).to_ratatui())),
                     area,
                 );
-                image_area = Some(area);
+                // Reserve an aspect-fit sub-rect so the image is not stretched; the app
+                // flushes the Kitty escape after drawing.
+                image_area = Some(fit_rect(area, image.width(), image.height()));
             } else {
                 f.render_widget(ImageWidget::new(image), area);
             }

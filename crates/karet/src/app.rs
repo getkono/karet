@@ -508,11 +508,9 @@ pub struct App {
     /// The configured tasks running (or run) in terminals.
     #[cfg(feature = "terminal")]
     tasks: tasks::TaskRuns,
-    /// The tab index whose image is currently transmitted to the terminal.
-    shown_image: Option<ViewId>,
-    /// The document page currently transmitted, so paging a PDF re-transmits even
-    /// though the view (and thus [`shown_image`](Self::shown_image)) is unchanged.
-    shown_page: usize,
+    /// The image or PDF page the terminal currently shows, and where.
+    #[cfg(any(feature = "images", feature = "pdf"))]
+    shown_image: Option<graphics::ShownImage>,
     /// The graphical caret placement currently transmitted to the terminal.
     shown_graphics_caret: Option<GraphicsCaret>,
     /// Start of the current graphical-caret blink phase.
