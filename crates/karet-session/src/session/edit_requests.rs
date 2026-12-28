@@ -5,6 +5,8 @@
 //! Split from [`super::lsp_requests`] and [`super::documents`] to keep both
 //! under the workspace's per-file code line ceiling.
 
+use std::time::Duration;
+
 use super::columns::edits_to_buffer_columns;
 use super::columns::utf16_caret;
 use super::columns::utf16_range_to_buffer;
@@ -29,10 +31,10 @@ pub(super) fn save_reason(cause: SaveCause) -> karet_lsp::SaveReason {
 }
 
 impl Session {
-    /// Request the server's will-save edits and LSP formatting (or apply the
-    /// built-in TOML formatter) before the disk write; only the will-save
-    /// edits when the document does not format on save. `true` means the save
-    /// is waiting on an async reply.
+    /// Request the server's will-save edits and LSP formatting (or start the
+    /// external Pkl formatter, or apply the built-in TOML one) before the disk
+    /// write; only the will-save edits when the document does not format on
+    /// save. `true` means the save is waiting on an async reply.
     pub(super) fn begin_format_on_save(
         &mut self,
         id: RequestId,
@@ -63,6 +65,7 @@ impl Session {
         if self
             .lsp
             .formatting(selector, id, doc_id, version, &path, ask)
+            || (format && self.begin_external_format(id, doc_id, &FormattingScope::Save, None))
         {
             let issued_ms = self.elapsed_ms();
             self.pending_format_saves.insert(
@@ -258,17 +261,13 @@ impl Session {
         // deadline has left, so the server task is not held for a second
         // full `formatOnSaveTimeout` past the point the save goes to disk.
         let mut ask = self.formatting_ask(document, FormattingScope::Save);
-        let spent = self
-            .pending_format_saves
-            .get(&request)
-            .map_or(0, |save| self.elapsed_ms().saturating_sub(save.issued_ms));
-        ask.save_timeout = ask
-            .save_timeout
-            .saturating_sub(std::time::Duration::from_millis(spent));
+        let left = self.save_time_left(request);
+        ask.save_timeout = left;
         let (selector, path) = (document.language_selector, document.path.clone());
         if self
             .lsp
             .formatting(selector, request, doc_id, version, &path, ask)
+            || self.begin_external_format(request, doc_id, &FormattingScope::Save, Some(left))
         {
             return;
         }
@@ -276,10 +275,63 @@ impl Session {
         let _ = self.finish_format_on_save(request, doc_id, version, edits);
     }
 
+    /// How much of `editor.formatOnSaveTimeout` the save parked as `request`
+    /// has left.
+    fn save_time_left(&self, request: RequestId) -> Duration {
+        let spent = self
+            .pending_format_saves
+            .get(&request)
+            .map_or(0, |save| self.elapsed_ms().saturating_sub(save.issued_ms));
+        let allowed = self.config.settings().editor.format_on_save_timeout;
+        Duration::from_millis(allowed.saturating_sub(spent))
+    }
+
+    /// Format `doc_id` with the program its language is formatted by outside
+    /// karet: `pkl format`, for a Pkl document. `true` when it was started, and
+    /// its answer then arrives as a language server's does. A selection is
+    /// never formatted: the program only rewrites whole documents.
+    ///
+    /// `timeout` is what a save already waiting has left; without it the
+    /// program gets the whole `editor.formatOnSaveTimeout`.
+    pub(super) fn begin_external_format(
+        &self,
+        request: RequestId,
+        doc_id: DocumentId,
+        scope: &FormattingScope,
+        timeout: Option<Duration>,
+    ) -> bool {
+        if !matches!(scope, FormattingScope::Save | FormattingScope::Document) {
+            return false;
+        }
+        let Some(doc) = self
+            .store
+            .docs
+            .get(&doc_id)
+            .filter(|doc| doc.language_selector == Some("pkl"))
+        else {
+            return false;
+        };
+        let end = doc.buffer.byte_to_line_col(BytePos(doc.buffer.len_bytes()));
+        let job = crate::pkl_format::PklJob {
+            request,
+            doc: doc_id,
+            version: doc.buffer.version(),
+            scope: scope.clone(),
+            text: doc.buffer.text(),
+            end: utf16_caret(doc, end),
+            dir: doc.path.parent().map(Path::to_path_buf),
+            timeout: timeout.unwrap_or_else(|| {
+                Duration::from_millis(self.config.settings().editor.format_on_save_timeout)
+            }),
+        };
+        self.pkl_formatter
+            .start(job, self.events.clone(), self.lsp.formatting_reply())
+    }
+
     /// Adopt a formatting answer that belongs to a save: its edits in buffer
-    /// columns, or where no language server formatted the file the built-in
-    /// formatter's -- unless the save does not format at all. A document that
-    /// changed meanwhile is written unformatted.
+    /// columns, or where no language server formatted the file the external or
+    /// built-in formatter's -- unless the save does not format at all. A
+    /// document that changed meanwhile is written unformatted.
     pub(super) fn adopt_save_format(
         &mut self,
         request: RequestId,
@@ -299,9 +351,16 @@ impl Session {
             },
             // No language server formatted this file -- it never offered the
             // method, was not reachable, or failed the request. That is
-            // exactly the case the built-in formatter exists for, and it
-            // produces buffer coordinates already.
+            // exactly the case the session's own formatters exist for. The
+            // external one keeps the save parked, on the time it has left.
             Some(_) if *scope == FormattingScope::Save => {
+                let left = Some(self.save_time_left(request));
+                if self.pending_format_saves.contains_key(&request)
+                    && self.begin_external_format(request, doc, scope, left)
+                {
+                    return;
+                }
+                // The built-in one produces buffer coordinates already.
                 self.builtin_format_edits(doc).unwrap_or_default()
             },
             Some(_) => Vec::new(),

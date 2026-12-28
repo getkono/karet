@@ -85,6 +85,7 @@ mod lsp_registry;
 mod manifest_hints;
 #[cfg(feature = "notebook-kernel")]
 mod notebook_kernel;
+mod pkl_format;
 pub mod remote;
 mod scan_walk;
 mod seam_cache;

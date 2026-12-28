@@ -153,6 +153,7 @@ impl Session {
             lsp_registry,
             lsp_registry_rx: Some(lsp_registry_rx),
             pending_format_saves: HashMap::new(),
+            pkl_formatter: crate::pkl_format::PklFormatter::default(),
             #[cfg(feature = "github")]
             github_repository,
             #[cfg(feature = "github")]

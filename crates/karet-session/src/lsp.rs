@@ -276,6 +276,13 @@ impl LspManager {
         Some(retired)
     }
 
+    /// Where a formatter that is not a language server sends its
+    /// [`LspUpdate::Formatting`], and the generation to stamp it with: the
+    /// answer is then adopted, and fenced, exactly as a server's is.
+    pub(crate) fn formatting_reply(&self) -> (mpsc::UnboundedSender<LspUpdate>, u64) {
+        (self.updates.clone(), self.generation)
+    }
+
     /// Whether an asynchronous update is still worth adopting.
     ///
     /// Two rules, because there are exactly two kinds of message.

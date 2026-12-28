@@ -77,6 +77,7 @@ lang-properties    = ["karet-treesitter/lang-properties"]
 lang-edn           = ["karet-treesitter/lang-edn"]
 lang-cbor          = ["karet-treesitter/lang-cbor"]
 lang-lockfile      = ["karet-treesitter/lang-lockfile"]
+lang-pkl           = ["karet-treesitter/lang-pkl"]
 # Convenience bundle: every grammar above.
 all-languages = [
     "lang-rust", "lang-python", "lang-javascript", "lang-typescript",
@@ -91,7 +92,7 @@ all-languages = [
     "lang-erlang", "lang-dart", "lang-r", "lang-perl", "lang-clojure",
     "lang-elisp", "lang-vim", "lang-scss", "lang-sass", "lang-less",
     "lang-erb", "lang-mdx", "lang-json5", "lang-ini", "lang-properties",
-    "lang-edn", "lang-cbor", "lang-lockfile",
+    "lang-edn", "lang-cbor", "lang-lockfile", "lang-pkl",
 ]
 
 [dependencies]

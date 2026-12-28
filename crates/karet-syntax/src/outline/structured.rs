@@ -527,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn structured_formats_are_empty_safe_and_pkl_stays_deferred() -> TestResult {
+    fn structured_formats_are_empty_safe() -> TestResult {
         for path in [
             "data.json5",
             "settings.ini",
@@ -542,10 +542,10 @@ mod tests {
             "Cargo.lock",
             "package-lock.json",
             "pnpm-lock.yaml",
+            "settings.pkl",
         ] {
             assert!(symbols(path, "")?.is_empty(), "{path}");
         }
-        assert!(language_id_from_path(Path::new("settings.pkl")).is_none());
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
-    #[cfg(feature = "toml-format")]
+    #[cfg(any(feature = "toml-format", unix))]
     use crate::config::schema::EditorOverride;
-    #[cfg(feature = "toml-format")]
+    #[cfg(any(feature = "toml-format", unix))]
     use crate::config::schema::LanguageSelector;
 
     fn saved(events: &mut EventRx) -> bool {

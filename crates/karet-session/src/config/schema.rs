@@ -346,10 +346,11 @@ pub struct Editor {
     pub trim_trailing_whitespace: bool,
     /// Ensure the file ends with a single trailing newline on save.
     pub insert_final_newline: bool,
-    /// Run the configured formatter on save.
+    /// Format on save: with the language server where it formats, and
+    /// otherwise with the built-in TOML formatter or an installed `pkl`.
     pub format_on_save: bool,
-    /// Milliseconds a save waits on a language-server formatter before it is
-    /// written unformatted (`1..=30000`).
+    /// Milliseconds a save waits on its formatter before it is written
+    /// unformatted (`1..=30000`).
     #[serde(deserialize_with = "format_on_save_timeout")]
     #[cfg_attr(feature = "schema", schemars(range(min = 1, max = FORMAT_ON_SAVE_TIMEOUT_MAX_MS)))]
     pub format_on_save_timeout: u64,

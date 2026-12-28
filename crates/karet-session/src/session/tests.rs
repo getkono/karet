@@ -16,6 +16,7 @@ include!("tests/seam.rs");
 include!("tests/seam_calls.rs");
 include!("tests/format_on_save.rs");
 include!("tests/will_save.rs");
+include!("tests/pkl_format.rs");
 include!("tests/undo_save.rs");
 include!("tests/undo_history.rs");
 include!("tests/workspace_edit.rs");
