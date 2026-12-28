@@ -8,7 +8,12 @@
 
     /// Run `git args` in `root`, failing the test if it does not succeed.
     fn git_in(root: &std::path::Path, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
-        let status = std::process::Command::new("git").args(args).current_dir(root).status()?;
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .status()?;
         if status.success() {
             Ok(())
         } else {
@@ -525,6 +530,8 @@
         let commits = std::process::Command::new("git")
             .args(["rev-list", "--count", "--all"])
             .current_dir(&root)
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .output()
             .ok()
             .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string());

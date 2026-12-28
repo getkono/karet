@@ -697,6 +697,8 @@ mod tests {
         let status = Command::new("git")
             .args(["init", "-q"])
             .current_dir(dir.path())
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .status()
             .map_err(|error| error.to_string())?;
         assert!(status.success());
@@ -708,6 +710,8 @@ mod tests {
                 "https://github.com/getkono/karet.git",
             ])
             .current_dir(dir.path())
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .status()
             .map_err(|error| error.to_string())?;
         assert!(status.success());

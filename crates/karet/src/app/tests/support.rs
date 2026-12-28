@@ -373,14 +373,17 @@ impl Drop for TempRepo {
 
 /// A `git` command in `dir` that sees none of the developer's own setup.
 ///
-/// The global and system config files are hidden, so a signing key, a hooks
-/// directory or a default-branch preference on the machine running the tests
-/// cannot change what a fixture builds, and the overrides pin the two settings
-/// that would otherwise make a fixture commit fail or prompt.
+/// The global and system config files are hidden, and config supplied through
+/// the environment is dropped, so a signing key, a hooks directory or a
+/// default-branch preference on the machine running the tests cannot change
+/// what a fixture builds, and the overrides pin the two settings that would
+/// otherwise make a fixture commit fail or prompt.
 fn isolated_git(dir: &Path, args: &[&str]) -> std::process::Command {
     let mut cmd = std::process::Command::new("git");
     cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
         .args([
             "-c",
             "commit.gpgsign=false",

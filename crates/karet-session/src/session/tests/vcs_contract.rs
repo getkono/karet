@@ -8,7 +8,12 @@
         root: &std::path::Path,
         args: &[&str],
     ) -> Result<String, Box<dyn std::error::Error>> {
-        let output = std::process::Command::new("git").args(args).current_dir(root).output()?;
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .output()?;
         if !output.status.success() {
             return Err(format!("git {args:?} failed: {}", output.status).into());
         }
