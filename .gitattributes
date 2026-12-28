@@ -1,0 +1,18 @@
+# Marks for code that nobody writes by hand here.
+#
+# Line counters such as tree-tui read only `linguist-generated`, so every file
+# that should stay out of the counts carries it. Third-party files are also
+# marked `linguist-vendored`. GitHub reads both, for its language statistics and
+# to collapse these files in pull request diffs.
+
+# Third-party files. The README files beside them are ours, so are not marked.
+crates/karet-treesitter/vendor/*/** linguist-vendored linguist-generated
+crates/karet-github/openapi/api.github.com.json linguist-vendored linguist-generated
+crates/karet-session/assets/software-terms.txt linguist-vendored linguist-generated
+THIRD_PARTY_LICENSES/** linguist-vendored linguist-generated
+
+# Written by a tool from sources in this repository.
+Cargo.lock linguist-generated
+settings.schema.json linguist-generated
+docs/keymap.schema.json linguist-generated
+assets/karet.svg linguist-generated
