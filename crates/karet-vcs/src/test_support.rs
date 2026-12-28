@@ -59,9 +59,10 @@ pub(crate) fn scratch_dir(name: &str) -> Result<TestRepo, VcsError> {
 
 /// A non-bare repository on `main` with a local identity and signing off.
 ///
-/// The engine's own `git` subprocesses still read the developer's global config
-/// (only fixture commands are isolated), so every global setting known to change
-/// a write's outcome is shadowed here by a repository-local value.
+/// The engine's own `git` subprocesses drop config the environment supplies but
+/// still read the developer's global config file (only fixture commands ignore
+/// it), so every global setting known to change a write's outcome is shadowed
+/// here by a repository-local value.
 pub(crate) fn init(name: &str) -> Result<TestRepo, VcsError> {
     let repo = scratch_dir(name)?;
     git(&repo.0, &["init", "-q", "-b", "main"])?;
@@ -118,39 +119,57 @@ pub(crate) fn bare_remote(name: &str) -> Result<TestRepo, VcsError> {
     Ok(repo)
 }
 
-/// Config supplied through the environment does not reach a fixture's commits.
+/// Config supplied through the environment reaches neither a fixture's commits nor
+/// the `git` commands the engine starts under test.
 ///
 /// Git reads it from two places and ranks both above the repository's own config:
 /// `GIT_CONFIG_COUNT` with its numbered keys, and `GIT_CONFIG_PARAMETERS`, which
 /// `git -c` exports to the hooks and programs it runs. This re-runs the tests that
-/// read an identity or signature back, with each set, in a child process because
-/// setting a variable in this one would race the other tests. Falsified by
-/// dropping either `env_remove` from [`git`].
+/// read an identity or signature back, and tests that commit, tag, rebase or run a
+/// hook through the engine, with each set, in a child process because setting a
+/// variable in this one would race the other tests. Falsified by dropping either
+/// `env_remove` from [`git`], or either name from the engine's list.
 #[test]
-fn environment_supplied_config_does_not_reach_fixtures() -> Result<(), Box<dyn std::error::Error>> {
-    const FIXTURE_TESTS: &[&str] = &[
+fn environment_supplied_config_does_not_reach_tests() -> Result<(), Box<dyn std::error::Error>> {
+    const ISOLATED_TESTS: &[&str] = &[
         "detail::tests::commit_detail_reports_message_author_and_committer",
         // Compiled only with the feature that reads the signer's key.
         #[cfg(feature = "signature")]
         "detail::tests::ssh_signed_commit_exposes_a_fingerprint",
         "log::tests::log_returns_newest_first",
+        "ops::tests::interactive_rebase_reorders_squashes_and_drops",
+        "ops::tests::tags_create_annotate_label_and_delete",
+        // Hooks are shell scripts, so their tests are Unix-only.
+        #[cfg(unix)]
+        "write::commit::tests::a_hooks_output_arrives_on_both_streams_and_the_commit_lands",
+        "write::tests::stage_then_commit_roundtrip",
     ];
     let numbered: &[(&str, &str)] = &[
-        ("GIT_CONFIG_COUNT", "2"),
+        ("GIT_CONFIG_COUNT", "6"),
         ("GIT_CONFIG_KEY_0", "user.name"),
         ("GIT_CONFIG_VALUE_0", "Someone"),
         ("GIT_CONFIG_KEY_1", "user.signingKey"),
         ("GIT_CONFIG_VALUE_1", "/nonexistent"),
+        ("GIT_CONFIG_KEY_2", "commit.gpgSign"),
+        ("GIT_CONFIG_VALUE_2", "true"),
+        ("GIT_CONFIG_KEY_3", "tag.gpgSign"),
+        ("GIT_CONFIG_VALUE_3", "true"),
+        ("GIT_CONFIG_KEY_4", "gpg.program"),
+        ("GIT_CONFIG_VALUE_4", "/nonexistent"),
+        ("GIT_CONFIG_KEY_5", "core.hooksPath"),
+        ("GIT_CONFIG_VALUE_5", "/nonexistent"),
     ];
     let parameters: &[(&str, &str)] = &[(
         "GIT_CONFIG_PARAMETERS",
-        "'user.name'='Someone' 'user.signingKey'='/nonexistent'",
+        "'user.name'='Someone' 'user.signingKey'='/nonexistent' \
+         'commit.gpgSign'='true' 'tag.gpgSign'='true' \
+         'gpg.program'='/nonexistent' 'core.hooksPath'='/nonexistent'",
     )];
-    let all_passed = format!("{} passed", FIXTURE_TESTS.len());
+    let all_passed = format!("{} passed", ISOLATED_TESTS.len());
     for supplied in [numbered, parameters] {
         let output = Command::new(std::env::current_exe()?)
             .arg("--exact")
-            .args(FIXTURE_TESTS)
+            .args(ISOLATED_TESTS)
             .env_remove("GIT_CONFIG_COUNT")
             .env_remove("GIT_CONFIG_PARAMETERS")
             .envs(supplied.iter().copied())

@@ -13,6 +13,52 @@ use std::process::Output;
 use crate::Repository;
 use crate::VcsError;
 
+/// The variables Git reads config from directly. It ranks what they hold above
+/// a repository's own config.
+const ENVIRONMENT_CONFIG: [&str; 2] = ["GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"];
+
+/// Set by [`ignore_environment_config`], for the rest of the process.
+#[cfg(feature = "testing")]
+static IGNORE_ENVIRONMENT_CONFIG: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Make every `git` command this crate starts from now on, in this process,
+/// ignore config supplied through `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`.
+///
+/// For tests only: Git ranks that config above a repository's own, so it would
+/// override whatever a fixture repository sets. Enabling the `testing` feature
+/// changes nothing until this is called, and there is no way to undo the call.
+#[cfg(feature = "testing")]
+pub fn ignore_environment_config() {
+    IGNORE_ENVIRONMENT_CONFIG.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `git` commands drop environment-supplied config: always in this
+/// crate's own tests, otherwise only once a consumer's tests ask for it.
+fn environment_config_ignored() -> bool {
+    #[cfg(feature = "testing")]
+    if IGNORE_ENVIRONMENT_CONFIG.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
+    cfg!(test)
+}
+
+/// The command behind [`Repository::git_command`], rooted at `dir`.
+fn hardened_git(dir: &Path, ignore_environment_config: bool) -> Command {
+    let mut command = Command::new("git");
+    command
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true");
+    if ignore_environment_config {
+        for variable in ENVIRONMENT_CONFIG {
+            command.env_remove(variable);
+        }
+    }
+    command
+}
+
 impl Repository {
     /// The worktree root, or an error for a bare repository.
     pub(crate) fn workdir(&self) -> Result<&Path, VcsError> {
@@ -23,15 +69,10 @@ impl Repository {
 
     /// A `git` command rooted at the worktree under the non-interactive
     /// environment every write runs with: no credential prompt, and an editor
-    /// that accepts whatever message or todo list it is handed.
+    /// that accepts whatever message or todo list it is handed. Git config the
+    /// environment supplies applies as usual, except under test.
     pub(crate) fn git_command(&self) -> Result<Command, VcsError> {
-        let mut command = Command::new("git");
-        command
-            .current_dir(self.workdir()?)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_EDITOR", "true")
-            .env("GIT_SEQUENCE_EDITOR", "true");
-        Ok(command)
+        Ok(hardened_git(self.workdir()?, environment_config_ignored()))
     }
 
     /// Run `git` and return its output whatever its exit status; only a `git`
@@ -104,6 +145,35 @@ mod tests {
 
     fn init_repo() -> Result<TestRepo, VcsError> {
         crate::test_support::init("subprocess")
+    }
+
+    /// A normal run leaves the config variables alone, so the child inherits
+    /// them; a test run removes them.
+    #[test]
+    fn only_a_test_run_drops_environment_supplied_config() {
+        let overrides = |ignore| {
+            super::hardened_git(std::path::Path::new("."), ignore)
+                .get_envs()
+                .filter(|(name, _)| name.to_string_lossy().starts_with("GIT_CONFIG"))
+                .map(|(name, value)| (name.to_owned(), value.map(ToOwned::to_owned)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(overrides(false), []);
+        assert_eq!(
+            overrides(true),
+            super::ENVIRONMENT_CONFIG.map(|name| (name.into(), None))
+        );
+    }
+
+    /// The `testing` feature alone changes nothing: a consumer's tests opt in.
+    #[cfg(feature = "testing")]
+    #[test]
+    fn the_testing_feature_waits_for_the_call() {
+        let ignored =
+            || super::IGNORE_ENVIRONMENT_CONFIG.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(!ignored());
+        super::ignore_environment_config();
+        assert!(ignored());
     }
 
     /// `git_checked` is `git_checked_with_env` with no overrides, so both carry

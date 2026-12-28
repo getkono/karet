@@ -23,6 +23,9 @@ Part of the [karet](https://github.com/getkono/karet) workspace.
   verifies a signature.
 - `serde` — `Serialize`/`Deserialize` on the public git-facts models (`Branch`,
   `Commit`, `CommitDetail`, `FileChange`, `RepositoryState`, …).
+- `testing` — `ignore_environment_config`, for a consumer's tests: keeps Git config
+  supplied through `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` out of the `git` commands
+  this crate starts. It changes nothing until called.
 
 ## License
 
