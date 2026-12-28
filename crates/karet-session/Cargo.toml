@@ -127,6 +127,9 @@ karet-treesitter = { workspace = true, features = ["lang-rust", "lang-markdown"]
 # `test-util` only: tokio's pausable clock, so a test can assert on a
 # ten-second timeout without spending ten seconds on it.
 tokio = { workspace = true, features = ["test-util"] }
+# `testing` only: lets a test keep environment-supplied git config, which outranks
+# a fixture repository's own, out of the commits the session makes.
+karet-vcs = { workspace = true, features = ["testing"] }
 
 [[example]]
 name = "settings-schema"

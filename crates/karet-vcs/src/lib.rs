@@ -51,6 +51,8 @@ pub use remote::parse_remote;
 pub use selection::Selection;
 pub use stash::StashEntry;
 pub use stash::StashOptions;
+#[cfg(feature = "testing")]
+pub use subprocess::ignore_environment_config;
 pub use summary::RepositorySummary;
 pub use write::CommitCancel;
 pub use write::CommitOutcome;
