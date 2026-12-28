@@ -28,17 +28,21 @@
     /// temp dir, its root path, and the repo-relative file path. `Ok(None)` only if
     /// `git` isn't available: any fixture failure past that is an error, so a test
     /// cannot pass on a repo it never built.
+    ///
+    /// Also makes the session's own `git` commands ignore config the environment
+    /// supplies, as [`git_in`] does: it would outrank everything set here.
     fn init_git_repo() -> Result<Option<TempRepo>, Box<dyn std::error::Error>> {
         if !git_on_path() {
             return Ok(None);
         }
+        karet_vcs::ignore_environment_config();
         let dir = tempfile::tempdir()?;
         let root = dir.path().to_path_buf();
         git_in(&root, &["init", "-q"])?;
         git_in(&root, &["config", "user.email", "test@example.com"])?;
         git_in(&root, &["config", "user.name", "karet test"])?;
         // Set in the repository, so it also covers the commit the session makes: that
-        // one honours the developer's own git config, and a signing agent can take
+        // one honours the developer's own git config file, and a signing agent can take
         // longer to answer than a test waits.
         git_in(&root, &["config", "commit.gpgsign", "false"])?;
         std::fs::write(root.join("a.txt"), "hello\n")?;
@@ -568,5 +572,45 @@
             !root.join(".git/hook-ran").exists(),
             "git never ran, so neither did its hooks"
         );
+        Ok(())
+    }
+
+    /// Config supplied through the environment does not reach a commit the session
+    /// makes. Re-runs a test that commits through a hook with each of the two places
+    /// Git reads such config from, in a child process because setting a variable in
+    /// this one would race the other tests. Falsified by dropping the
+    /// `ignore_environment_config` call from [`init_git_repo`].
+    #[cfg(unix)]
+    #[test]
+    fn environment_supplied_config_does_not_reach_the_sessions_commits() -> TestResult {
+        const COMMITS: &str =
+            "session::tests::a_commit_streams_its_hooks_output_before_it_reports_success";
+        let numbered: &[(&str, &str)] = &[
+            ("GIT_CONFIG_COUNT", "3"),
+            ("GIT_CONFIG_KEY_0", "commit.gpgSign"),
+            ("GIT_CONFIG_VALUE_0", "true"),
+            ("GIT_CONFIG_KEY_1", "gpg.program"),
+            ("GIT_CONFIG_VALUE_1", "/nonexistent"),
+            ("GIT_CONFIG_KEY_2", "core.hooksPath"),
+            ("GIT_CONFIG_VALUE_2", "/nonexistent"),
+        ];
+        let parameters: &[(&str, &str)] = &[(
+            "GIT_CONFIG_PARAMETERS",
+            "'commit.gpgSign'='true' 'gpg.program'='/nonexistent' 'core.hooksPath'='/nonexistent'",
+        )];
+        for supplied in [numbered, parameters] {
+            let output = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", COMMITS])
+                .env_remove("GIT_CONFIG_COUNT")
+                .env_remove("GIT_CONFIG_PARAMETERS")
+                .envs(supplied.iter().copied())
+                .output()?;
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            // The count catches a renamed test, which `--exact` would silently skip.
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "with {supplied:?}: {stdout}"
+            );
+        }
         Ok(())
     }
