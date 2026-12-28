@@ -128,8 +128,10 @@ pub(crate) fn bare_remote(name: &str) -> Result<TestRepo, VcsError> {
 /// dropping either `env_remove` from [`git`].
 #[test]
 fn environment_supplied_config_does_not_reach_fixtures() -> Result<(), Box<dyn std::error::Error>> {
-    const FIXTURE_TESTS: [&str; 3] = [
+    const FIXTURE_TESTS: &[&str] = &[
         "detail::tests::commit_detail_reports_message_author_and_committer",
+        // Compiled only with the feature that reads the signer's key.
+        #[cfg(feature = "signature")]
         "detail::tests::ssh_signed_commit_exposes_a_fingerprint",
         "log::tests::log_returns_newest_first",
     ];
@@ -144,6 +146,7 @@ fn environment_supplied_config_does_not_reach_fixtures() -> Result<(), Box<dyn s
         "GIT_CONFIG_PARAMETERS",
         "'user.name'='Someone' 'user.signingKey'='/nonexistent'",
     )];
+    let all_passed = format!("{} passed", FIXTURE_TESTS.len());
     for supplied in [numbered, parameters] {
         let output = Command::new(std::env::current_exe()?)
             .arg("--exact")
@@ -155,7 +158,7 @@ fn environment_supplied_config_does_not_reach_fixtures() -> Result<(), Box<dyn s
         let stdout = String::from_utf8_lossy(&output.stdout);
         // The count catches a renamed test, which `--exact` would silently skip.
         assert!(
-            output.status.success() && stdout.contains("3 passed"),
+            output.status.success() && stdout.contains(&all_passed),
             "with {supplied:?}: {stdout}"
         );
     }
