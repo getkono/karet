@@ -16,3 +16,7 @@ Cargo.lock linguist-generated
 settings.schema.json linguist-generated
 docs/keymap.schema.json linguist-generated
 assets/karet.svg linguist-generated
+
+# Written by release-plz from the commit history. Entries are sometimes edited
+# by hand before a release, and GitHub collapses those edits in diffs too.
+crates/*/CHANGELOG.md linguist-generated
