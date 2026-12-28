@@ -176,6 +176,35 @@ mod tests {
     }
 
     #[test]
+    fn pkl_is_highlighted_by_role() -> Result<(), Box<dyn std::error::Error>> {
+        use karet_treesitter::LayeredParser;
+
+        let lang = karet_treesitter::language_id_from_path(std::path::Path::new("hk.pkl"))
+            .ok_or("the Pkl grammar is not compiled in")?;
+        let src = "// note\nlocal class Job {\n  function twice(n) = n.max(2)\n  tries = 3\n  label = \"a \\(tries)\\n\"\n}\n";
+        let tree = LayeredParser::new().parse(lang, src)?;
+        let highlights = LayeredHighlighter::new().highlight(&tree, src);
+
+        for (needle, token) in [
+            ("// note", TokenId::COMMENT),
+            ("class", TokenId::KEYWORD),
+            // The grammar captures every identifier as a variable too; the
+            // narrower reading of each has to win.
+            ("Job", TokenId::TYPE),
+            ("twice", StandardToken::Method.id()),
+            ("max", TokenId::FUNCTION),
+            ("tries = 3", StandardToken::Property.id()),
+            ("3\n", StandardToken::Number.id()),
+            ("\"a", TokenId::STRING),
+            ("tries)", TokenId::VARIABLE),
+            ("\\n\"", StandardToken::StringEscape.id()),
+        ] {
+            assert_eq!(token_of(&highlights, src, needle), Some(token), "{needle}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn latex_sections_math_and_commands_are_highlighted() -> Result<(), Box<dyn std::error::Error>>
     {
         use karet_treesitter::LayeredParser;

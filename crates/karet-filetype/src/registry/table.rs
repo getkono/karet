@@ -311,9 +311,7 @@ pub(super) static REGISTRY: &[FileType] = &[
         "properties",
     )
     .syntax(HASH, QUOTES),
-    // No tree-sitter grammar for Pkl is bundled: recognized (name, LSP id,
-    // config selector) but explicitly grammar-less until one exists.
-    language("Pkl", Config, None, &["pkl"], &[], (None, "pkl", "pkl")).syntax(C_STYLE, QUOTES),
+    language_named("Pkl", Config, None, &["pkl"], &[], "pkl").syntax(C_STYLE, QUOTES),
     // Mermaid sources open as plain text; the markdown preview is where
     // diagrams render (no dedicated grammar is bundled).
     wrap("Mermaid", Markup, None, &["mmd", "mermaid"], &[]).syntax(line("%%"), DOUBLE),

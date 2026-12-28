@@ -76,6 +76,7 @@ lang-properties = ["dep:tree-sitter-properties"]
 lang-edn        = ["dep:tree-sitter-clojure-orchard"]
 lang-cbor       = ["lang-json"]
 lang-lockfile   = ["lang-yaml"]
+lang-pkl        = []
 # Convenience bundle: every grammar above. The `karet` app enables this.
 all-languages = [
     "lang-rust", "lang-python", "lang-javascript", "lang-typescript", "lang-json",
@@ -90,7 +91,7 @@ all-languages = [
     "lang-perl", "lang-clojure", "lang-elisp", "lang-vim",
     "lang-scss", "lang-sass", "lang-less", "lang-erb", "lang-mdx",
     "lang-json5", "lang-ini", "lang-properties", "lang-edn", "lang-cbor",
-    "lang-lockfile",
+    "lang-lockfile", "lang-pkl",
 ]
 
 [dependencies]

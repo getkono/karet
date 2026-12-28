@@ -97,6 +97,7 @@ change.
 | YAML | `yml`, `yaml` |
 | TOML | `toml` |
 | INI | `ini`, `cfg`, `conf` |
+| Pkl | `pkl` |
 | Properties / dotenv | `properties`, `.env` |
 | SQL | `sql` |
 | GraphQL | `graphql`, `gql` |
@@ -124,8 +125,6 @@ change.
 These get an icon, a display name, and renderer routing, but open as plain
 (un-highlighted) text. Highlighting can be added later by wiring a grammar.
 
-- **Pkl** — no published pure-Rust tree-sitter binding yet (see below);
-  recognized with an LSP id and config selector, deliberately grammar-less.
 - **Data:** CSV/TSV, generic `*.lock` files not matched by a known lockfile name.
 - **Config:** git dotfiles (`.gitignore`, `.gitattributes`, `.gitkeep`).
 - **Prose / docs:** plain text, `LICENSE` / `LICENCE` / `COPYING` / `AUTHORS`.
@@ -263,8 +262,5 @@ still a chip.
 
 ## Planned / not yet supported
 
-- **Pkl highlighting** — pkl is recognized (icon + label) but there is no
-  published `tree-sitter-pkl` Rust crate; once one exists, add a `lang-pkl`
-  feature + registry entry in `karet-treesitter`.
 - **Per-segment clicks on compacted folders** — a compacted `a/b/c` row toggles
   as a unit; clicking an individual segment is a future refinement.

@@ -181,6 +181,8 @@ grammars! {
     CBOR = 63, "lang-cbor";
     /// Yarn lockfiles.
     LOCKFILE = 64, "lang-lockfile";
+    /// Pkl.
+    PKL = 65, "lang-pkl";
 }
 
 #[cfg(test)]
@@ -271,6 +273,7 @@ mod tests {
             (EDN, "EDN"),
             (CBOR, "CBOR diagnostic notation"),
             (LOCKFILE, "Yarn lockfile"),
+            (PKL, "Pkl"),
         ];
         assert_eq!(
             expected.len(),

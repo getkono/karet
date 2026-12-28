@@ -27,4 +27,7 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_LANG_MDX").is_some() {
         compile("tree-sitter-mdx");
     }
+    if std::env::var_os("CARGO_FEATURE_LANG_PKL").is_some() {
+        compile("tree-sitter-pkl");
+    }
 }
