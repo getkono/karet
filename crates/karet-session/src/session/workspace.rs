@@ -16,7 +16,8 @@ impl Session {
         let _ = self.fs_worker.send(job);
     }
 
-    /// List the primary root's files for quick-open; a rootless session has
+    /// List the primary root's files for quick-open, without what
+    /// `search.exclude` hides; a rootless session has
     /// none, and says so at once.
     pub(super) fn list_files(&self, id: RequestId, limit: usize) {
         let Some(root) = self.config.roots.first().cloned() else {
@@ -29,7 +30,12 @@ impl Session {
             );
             return;
         };
-        self.submit_fs(FsJob::ListFiles { id, root, limit });
+        self.submit_fs(FsJob::ListFiles {
+            id,
+            root,
+            excludes: self.config.settings().search.exclude.clone(),
+            limit,
+        });
     }
 
     /// Record what `view` is displaying of `doc`.

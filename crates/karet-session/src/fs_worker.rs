@@ -83,6 +83,8 @@ pub(crate) enum FsJob {
         id: RequestId,
         /// The workspace root to walk.
         root: PathBuf,
+        /// The `search.exclude` globs to leave out.
+        excludes: Vec<String>,
         /// Stop after this many paths.
         limit: usize,
     },
@@ -157,8 +159,13 @@ fn answer(job: FsJob) -> (RequestId, Event) {
             let result = read_preview_image(&roots, &path, offset, len);
             (id, Event::FileBytes { path, result })
         },
-        FsJob::ListFiles { id, root, limit } => {
-            let (files, truncated) = listing::workspace_files(&root, limit);
+        FsJob::ListFiles {
+            id,
+            root,
+            excludes,
+            limit,
+        } => {
+            let (files, truncated) = listing::workspace_files(&root, &excludes, limit);
             (id, Event::FilesListed { files, truncated })
         },
         FsJob::ReadDirectory {

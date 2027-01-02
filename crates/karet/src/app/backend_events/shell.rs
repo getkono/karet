@@ -219,6 +219,30 @@ mod tests {
             .collect()
     }
 
+    /// Quick-open hides what `search.exclude` names, and a reload that changes it
+    /// reaches a list already walked.
+    #[test]
+    fn a_reloaded_search_exclude_refreshes_quick_open() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        for file in [".gitattributes", "a.rs"] {
+            std::fs::write(dir.path().join(file), "x").expect("write");
+        }
+        let mut app = App::new(dir.path().to_path_buf(), Vec::new(), Vec::new(), false);
+        let mut scans = app.file_index.take_receiver().expect("receiver");
+        let mut listed = |app: &mut App| -> Vec<String> {
+            app.on_file_index(scans.blocking_recv().expect("a walk lands"));
+            let files = app.file_index.ranked(&[]);
+            files.into_iter().map(|(display, _)| display).collect()
+        };
+        app.file_index.ensure_started();
+        assert_eq!(listed(&mut app), [".gitattributes", "a.rs"]);
+
+        let mut settings = Settings::default();
+        settings.search.exclude = vec![".*".to_string()];
+        reload(&mut app, settings);
+        assert_eq!(listed(&mut app), ["a.rs"]);
+    }
+
     /// An app whose active tab is a code tab, so per-language settings apply.
     fn code_app() -> App {
         let mut app = app();

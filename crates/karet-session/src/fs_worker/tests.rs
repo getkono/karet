@@ -169,6 +169,9 @@ fn listing_the_workspace_reports_paths_and_whether_it_was_cut_short() -> TestRes
         ("a.rs", b"x"),
         ("b.rs", b"x"),
         ("c.rs", b"x"),
+        (".gitattributes", b"x"),
+        (".git/HEAD", b"x"),
+        ("vendor/v.rs", b"x"),
         ("target/generated.rs", b"x"),
     ])
     .ok_or("a scratch tree")?;
@@ -176,6 +179,7 @@ fn listing_the_workspace_reports_paths_and_whether_it_was_cut_short() -> TestRes
     let (_, event) = answer(FsJob::ListFiles {
         id: RequestId(1),
         root: dir.path().to_path_buf(),
+        excludes: vec!["vendor/**".to_owned()],
         limit: 100,
     });
 
@@ -186,7 +190,7 @@ fn listing_the_workspace_reports_paths_and_whether_it_was_cut_short() -> TestRes
         .iter()
         .filter_map(|path| Some(path.file_name()?.to_str()?.to_owned()))
         .collect();
-    assert_eq!(names, ["a.rs", "b.rs", "c.rs"]);
+    assert_eq!(names, [".gitattributes", "a.rs", "b.rs", "c.rs"]);
     assert!(
         !truncated,
         "the pruned target/ must not count toward the cap"
@@ -201,6 +205,7 @@ fn a_truncated_workspace_listing_says_so() -> TestResult {
     let (_, event) = answer(FsJob::ListFiles {
         id: RequestId(1),
         root: dir.path().to_path_buf(),
+        excludes: Vec::new(),
         limit: 2,
     });
 

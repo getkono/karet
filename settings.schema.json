@@ -1804,7 +1804,7 @@
       "type": "object",
       "properties": {
         "exclude": {
-          "description": "Glob patterns excluded from workspace search.",
+          "description": "Glob patterns excluded from workspace search and quick open.",
           "type": "array",
           "default": [],
           "items": {

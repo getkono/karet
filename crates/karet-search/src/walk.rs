@@ -235,13 +235,26 @@ pub fn walk_text_files(
 /// [`walk_text_files`] it reads no contents: binary, oversize and non-UTF-8 files
 /// are yielded too, which suits a file picker that lists every file it could open.
 ///
+/// `excludes` hides paths by glob with the same semantics [`walk_text_files`]
+/// gives them, except that a glob that does not compile hides nothing rather
+/// than failing the walk: a typo in one must not empty a file picker.
+///
 /// The iterator is lazy and single-threaded; entries the walk cannot read (a
 /// directory without permission) are skipped. Paths are yielded in walk order,
 /// so a consumer wanting a stable listing sorts them.
-pub fn walk_files(root: &Path) -> impl Iterator<Item = PathBuf> {
-    // With no include/exclude globs there is nothing to compile, so the build
-    // cannot fail; an `Err` would yield an empty walk rather than a panic.
-    build_walk(root, &[], &[])
+pub fn walk_files(root: &Path, excludes: &[String]) -> impl Iterator<Item = PathBuf> + use<> {
+    let usable: Vec<String> = excludes
+        .iter()
+        .filter(|glob| {
+            ignore::overrides::OverrideBuilder::new(root)
+                .add(&exclude_override(glob))
+                .is_ok()
+        })
+        .cloned()
+        .collect();
+    // Every glob left compiles; an `Err` would still yield an empty walk rather
+    // than a panic.
+    build_walk(root, &[], &usable)
         .into_iter()
         .flatten()
         .flatten()
@@ -303,15 +316,19 @@ fn build_walk(
                 .map_err(|_| SearchError::InvalidPattern)?;
         }
         for exc in excludes {
-            // `!glob` excludes in override syntax.
             overrides
-                .add(&format!("!{exc}"))
+                .add(&exclude_override(exc))
                 .map_err(|_| SearchError::InvalidPattern)?;
         }
         let overrides = overrides.build().map_err(|_| SearchError::InvalidPattern)?;
         builder.overrides(overrides);
     }
     Ok(builder.build())
+}
+
+/// `glob` as an exclusion: `!glob` excludes in override syntax.
+fn exclude_override(glob: &str) -> String {
+    format!("!{glob}")
 }
 
 /// Read a walked entry as UTF-8 text, or `None` if it is not a searchable file

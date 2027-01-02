@@ -698,7 +698,13 @@ fn workspace_search_surfaces_invalid_pattern() -> TestResult {
 
 /// The root-relative paths [`walk_files`] yields, sorted.
 fn listed(root: &Path) -> Vec<String> {
-    let mut names: Vec<String> = walk_files(root)
+    listed_without(root, &[])
+}
+
+/// [`listed`], with `excludes` hiding paths.
+fn listed_without(root: &Path, excludes: &[&str]) -> Vec<String> {
+    let excludes: Vec<String> = excludes.iter().map(|glob| (*glob).to_owned()).collect();
+    let mut names: Vec<String> = walk_files(root, &excludes)
         .map(|path| {
             path.strip_prefix(root)
                 .unwrap_or(&path)
@@ -823,5 +829,32 @@ fn walk_files_never_follows_or_lists_symlinks() -> TestResult {
 fn walk_files_of_a_missing_root_is_empty() -> TestResult {
     let dir = temp_dir()?;
     assert!(listed(&dir.path().join("absent")).is_empty());
+    Ok(())
+}
+
+#[test]
+fn walk_files_hides_what_the_exclude_globs_match() -> TestResult {
+    let dir = temp_dir()?;
+    write(dir.path(), "a.rs", b"x\n")?;
+    write(dir.path(), ".gitattributes", b"x\n")?;
+    write(dir.path(), "sub/.editorconfig", b"x\n")?;
+    write(dir.path(), "vendor/v.rs", b"x\n")?;
+
+    assert_eq!(
+        listed_without(dir.path(), &["vendor/**", ".git*"]),
+        ["a.rs", "sub/.editorconfig"]
+    );
+    // The opt-in way to hide every dotfile, at any depth.
+    assert_eq!(listed_without(dir.path(), &[".*"]), ["a.rs", "vendor/v.rs"]);
+    Ok(())
+}
+
+#[test]
+fn walk_files_skips_an_invalid_exclude_glob_and_keeps_the_rest() -> TestResult {
+    let dir = temp_dir()?;
+    write(dir.path(), "a.rs", b"x\n")?;
+    write(dir.path(), "b.md", b"x\n")?;
+
+    assert_eq!(listed_without(dir.path(), &["[", "*.md"]), ["a.rs"]);
     Ok(())
 }

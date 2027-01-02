@@ -45,6 +45,14 @@ async fn answer(
 
 /// A session rooted at a scratch workspace containing `files`.
 fn workspace(files: &[(&str, &[u8])]) -> Option<(tempfile::TempDir, LocalBackend, EventRx)> {
+    workspace_with(files, crate::config::Settings::default())
+}
+
+/// [`workspace`], with the session configured by `settings`.
+fn workspace_with(
+    files: &[(&str, &[u8])],
+    settings: crate::config::Settings,
+) -> Option<(tempfile::TempDir, LocalBackend, EventRx)> {
     let dir = tempfile::tempdir().ok()?;
     for (name, bytes) in files {
         let path = dir.path().join(name);
@@ -53,6 +61,7 @@ fn workspace(files: &[(&str, &[u8])]) -> Option<(tempfile::TempDir, LocalBackend
     }
     let config = SessionConfig {
         roots: vec![dir.path().to_path_buf()],
+        loaded_config: crate::config::LoadedConfig::from_settings(settings),
         ..SessionConfig::default()
     };
     let (session, events, _snaps) = Session::new(config);
@@ -178,6 +187,36 @@ async fn listing_files_walks_the_session_root_without_being_told_it() -> TestRes
     };
     assert_eq!(files.len(), 2);
     assert!(!truncated);
+    Ok(())
+}
+
+/// Quick-open lists dotfiles, and the configured `search.exclude` applies to it
+/// as it does to a search.
+#[tokio::test]
+async fn listing_files_includes_dotfiles_and_applies_search_exclude() -> TestResult {
+    let mut settings = crate::config::Settings::default();
+    settings.search.exclude = vec!["vendor/**".to_owned()];
+    let (dir, backend, mut events) = workspace_with(
+        &[
+            (".gitattributes", b"x"),
+            (".git/HEAD", b"x"),
+            ("vendor/v.rs", b"x"),
+        ],
+        settings,
+    )
+    .ok_or("a scratch workspace")?;
+
+    let event = answer(
+        &backend,
+        &mut events,
+        WorkspaceCommand::ListFiles { limit: 100 },
+    )
+    .await;
+
+    let Some(Event::FilesListed { files, .. }) = event else {
+        return Err(format!("expected FilesListed, got {event:?}").into());
+    };
+    assert_eq!(files, [dir.path().join(".gitattributes")]);
     Ok(())
 }
 

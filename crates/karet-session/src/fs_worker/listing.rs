@@ -9,12 +9,17 @@ use std::path::PathBuf;
 
 use karet_core::DirEntry;
 
-/// Walk `root` for the quick-open list, stopping at `limit`.
+/// Walk `root` for the quick-open list, leaving out what the `excludes` globs
+/// match and stopping at `limit`.
 ///
 /// Returns the paths and whether the walk was cut short, so a client can say its
 /// list is partial rather than implying the workspace is that small.
-pub(super) fn workspace_files(root: &Path, limit: usize) -> (Vec<PathBuf>, bool) {
-    let mut walk = karet_search::walk_files(root);
+pub(super) fn workspace_files(
+    root: &Path,
+    excludes: &[String],
+    limit: usize,
+) -> (Vec<PathBuf>, bool) {
+    let mut walk = karet_search::walk_files(root, excludes);
     let mut files: Vec<PathBuf> = walk.by_ref().take(limit).collect();
     let truncated = walk.next().is_some();
     files.sort();

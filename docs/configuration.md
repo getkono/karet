@@ -292,7 +292,7 @@ was, and applies the setting once `colorTheme` itself changes.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `exclude` | string[] | `[]` | Globs excluded from workspace search. |
+| `exclude` | string[] | `[]` | Globs excluded from workspace search and quick open. Both list dotfiles by default (never `.git` or gitignored files); `[".*"]` hides them. |
 | `useIgnoreFiles` | bool | `true` | Honour `.gitignore` / `.ignore`. |
 | `smartCase` | bool | `true` | Case-insensitive unless the query has an uppercase letter. |
 
