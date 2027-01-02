@@ -238,7 +238,8 @@ pub fn walk_text_files(
 ///
 /// `excludes` hides paths by glob with the same semantics [`walk_text_files`]
 /// gives them, except that a glob that does not compile hides nothing rather
-/// than failing the walk: a typo in one must not empty a file picker.
+/// than failing the walk: a typo in one must not empty a file picker. A blank
+/// glob hides nothing in either walk.
 ///
 /// The iterator is lazy and single-threaded; entries the walk cannot read (a
 /// directory without permission) are skipped. Paths are yielded in walk order,
@@ -316,7 +317,9 @@ fn build_walk(
                 .add(inc)
                 .map_err(|_| SearchError::InvalidPattern)?;
         }
-        for exc in excludes {
+        // `!` with nothing after it would exclude every path, so a blank glob is
+        // skipped: it names nothing.
+        for exc in excludes.iter().filter(|glob| !glob.trim().is_empty()) {
             overrides
                 .add(&exclude_override(exc))
                 .map_err(|_| SearchError::InvalidPattern)?;

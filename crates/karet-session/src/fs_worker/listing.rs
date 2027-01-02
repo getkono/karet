@@ -31,12 +31,13 @@ pub(super) fn workspace_files(
 
 /// Compile the `files.exclude` globs, relative to the workspace `root`.
 ///
-/// A glob that does not compile hides nothing: a typo in one setting must not
+/// A glob that is blank or does not compile hides nothing: a typo in one setting must not
 /// empty the explorer, or stop the other globs from applying.
 pub(super) fn exclude_globs(root: &Path, globs: &[String]) -> Override {
     let mut overrides = OverrideBuilder::new(root);
-    for glob in globs {
-        // `!glob` excludes in override syntax.
+    // `!glob` excludes in override syntax, and a bare `!` excludes everything, so
+    // a blank glob is skipped.
+    for glob in globs.iter().filter(|glob| !glob.trim().is_empty()) {
         if let Err(error) = overrides.add(&format!("!{glob}")) {
             tracing::warn!("files.exclude: ignoring {glob:?}: {error}");
         }

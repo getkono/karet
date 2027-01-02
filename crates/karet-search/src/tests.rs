@@ -858,3 +858,22 @@ fn walk_files_skips_an_invalid_exclude_glob_and_keeps_the_rest() -> TestResult {
     assert_eq!(listed_without(dir.path(), &["[", "*.md"]), ["a.rs"]);
     Ok(())
 }
+
+#[test]
+fn a_blank_exclude_glob_hides_nothing_and_keeps_the_rest() -> TestResult {
+    let dir = temp_dir()?;
+    write(dir.path(), "a.rs", b"x\n")?;
+    write(dir.path(), "b.md", b"x\n")?;
+
+    for blank in ["", " "] {
+        assert_eq!(listed_without(dir.path(), &[blank]), ["a.rs", "b.md"]);
+        assert_eq!(listed_without(dir.path(), &[blank, "*.md"]), ["a.rs"]);
+        // A search walks the same files, so it must not go empty either.
+        let searched: Vec<String> = walked(dir.path(), &[], &[blank.to_owned(), "*.md".to_owned()])
+            .into_iter()
+            .map(|(rel, _)| rel)
+            .collect();
+        assert_eq!(searched, ["a.rs"]);
+    }
+    Ok(())
+}

@@ -333,6 +333,18 @@ fn an_invalid_exclude_glob_hides_nothing_and_spares_the_others() -> TestResult {
 }
 
 #[test]
+fn a_blank_exclude_glob_hides_nothing_and_spares_the_others() -> TestResult {
+    let dir = tree(&[("a.rs", b"x"), ("b.md", b"x")]).ok_or("a scratch tree")?;
+
+    for blank in ["", " "] {
+        let entries = list_dir_without(dir.path(), dir.path(), &[blank, "*.md"], true, true)
+            .ok_or("a listing answer")??;
+        assert_eq!(labels(&entries), ["a.rs"]);
+    }
+    Ok(())
+}
+
+#[test]
 fn listing_a_file_rather_than_a_directory_reports_why() -> TestResult {
     let dir = tree(&[("main.rs", b"x")]).ok_or("a scratch tree")?;
 
