@@ -140,7 +140,7 @@ an editor would be. See [`docs/remote.md`](docs/remote.md).
 **Documents and media.** Markdown preview to the side, re-rendering as you type with
 the two panes scroll-synced, mermaid diagrams drawn inline, and a curated HTML subset
 and local images rendered in place; SVG files previewed as pictures while you edit their
-source; Jupyter notebooks with
+source; TSV files as aligned tables; Jupyter notebooks with
 kernel execution; PDF pages; DOCX as read-only markdown; images inline; and a hex
 view for everything else. LaTeX has tree-sitter highlighting plus a **LaTeX: Build and
 Open PDF Preview** workflow around a local `latexmk`.
@@ -190,7 +190,7 @@ Published to crates.io:
 | [`karet-lsp`](crates/karet-lsp) | Async LSP client emitting neutral models |
 | [`karet-vcs`](crates/karet-vcs) | Git facts: `gix` reads, hardened `git`-CLI writes |
 | [`karet-search`](crates/karet-search) | In-file and workspace search/replace, gitignore-aware walk |
-| [`karet-editor`](crates/karet-editor) | The editor widget: gutter, folds, sticky scroll, multi-caret |
+| [`karet-editor`](crates/karet-editor) | The editor widget: gutter, folds, sticky scroll, multi-caret; a read-only TSV table |
 | [`karet-fileview`](crates/karet-fileview) | Read-only file views: hex, terminal image, SVG rasterizer, placeholder |
 
 The other `karet-*` crates are `publish = false`.

@@ -10,6 +10,26 @@ mod server_log;
 #[cfg(feature = "svg")]
 mod svg;
 mod swatches;
+mod table;
+
+/// Stand in for the text of a tab still waiting for it: why the session could not load
+/// the file, rather than an empty view that ignores typing, or, past the reveal delay,
+/// a muted placeholder. Returns `false`, painting nothing, before then.
+fn draw_fill_notice(
+    f: &mut Frame,
+    theme: &Theme,
+    area: Rect,
+    error: Option<&str>,
+    since: Option<Pending>,
+) -> bool {
+    let (notice, role) = match error {
+        Some(error) => (error, ThemeRole::DiagnosticError),
+        None if since.is_some_and(Pending::visible) => ("Loading file…", ThemeRole::Muted),
+        None => return false,
+    };
+    f.render_widget(Paragraph::new(notice).style(theme.style(role)), area);
+    true
+}
 
 /// Draw one pane's active tab into `area`. Returns the rect to reserve for a Kitty
 /// image, if the active tab is an image on a Kitty terminal.
@@ -89,19 +109,8 @@ pub(super) fn draw_pane_content(
         } => {
             if let Some(conflict) = tab.merge_conflict.as_mut() {
                 let fold_lines = crate::app::resolve_folds(folds, folded);
-                let version = buffer.version();
-                if tab
-                    .conflict_decorations
-                    .as_ref()
-                    .is_none_or(|(cached, _)| *cached != version)
-                {
-                    tab.conflict_decorations =
-                        Some((version, scans::conflict_decorations(buffer, text)));
-                }
-                let conflict_decorations = tab
-                    .conflict_decorations
-                    .as_ref()
-                    .map_or(&[][..], |(_, decorations)| decorations.as_slice());
+                let conflict_decorations =
+                    scans::cached_conflicts(&mut tab.conflict_decorations, buffer, text);
                 let combined: Vec<Decoration> = decos
                     .iter()
                     .chain(search_decos.iter())
@@ -137,6 +146,14 @@ pub(super) fn draw_pane_content(
                 let (links, region) = draw_editor_preview(f, ctx, area, source, preview, hits);
                 markdown_link_hits = links;
                 select_regions = vec![region];
+            } else if let Some(preview) = tab.table_preview.as_mut().filter(|p| p.full_pane) {
+                (editor_rect, markdown_preview_rect) = (Rect::default(), area);
+                if tab.fill_caret.is_some() {
+                    draw_fill_notice(f, theme, area, tab.fill_error.as_deref(), tab.fill_since);
+                } else {
+                    let source = (&**buffer, &*text, tab.editor.scroll_line() as usize);
+                    table::draw(f, theme, area, source, preview, hits);
+                }
             } else {
                 if previewing && area.width >= 3 {
                     let columns = Layout::horizontal([
@@ -155,19 +172,8 @@ pub(super) fn draw_pane_content(
                     );
                 }
                 let fold_lines = crate::app::resolve_folds(folds, folded);
-                let version = buffer.version();
-                if tab
-                    .conflict_decorations
-                    .as_ref()
-                    .is_none_or(|(cached, _)| *cached != version)
-                {
-                    tab.conflict_decorations =
-                        Some((version, scans::conflict_decorations(buffer, text)));
-                }
-                let conflict_decorations = tab
-                    .conflict_decorations
-                    .as_ref()
-                    .map_or(&[][..], |(_, decorations)| decorations.as_slice());
+                let conflict_decorations =
+                    scans::cached_conflicts(&mut tab.conflict_decorations, buffer, text);
                 // The highlight worker's ranges, published on the snapshot: reading
                 // them copies nothing, however large the document.
                 let table_lines = tab.markdown_table_lines.as_slice();
@@ -237,22 +243,9 @@ pub(super) fn draw_pane_content(
                     },
                 );
                 editor_rect = text_rect;
-                if let Some(error) = tab.fill_error.as_ref().filter(|_| tab.fill_caret.is_some()) {
-                    // The session could not load the file: say so rather
-                    // than leave an empty editor that ignores typing.
-                    f.render_widget(
-                        Paragraph::new(error.as_str())
-                            .style(theme.style(ThemeRole::DiagnosticError)),
-                        editor_rect,
-                    );
-                } else if tab.fill_caret.is_some() && tab.fill_since.is_some_and(Pending::visible) {
-                    // The session is still loading the file: past the reveal
-                    // delay, a muted placeholder replaces the empty editor.
-                    f.render_widget(
-                        Paragraph::new("Loading file…").style(theme.style(ThemeRole::Muted)),
-                        editor_rect,
-                    );
-                } else {
+                let waiting = tab.fill_caret.is_some();
+                let error = tab.fill_error.as_deref();
+                if !(waiting && draw_fill_notice(f, theme, editor_rect, error, tab.fill_since)) {
                     f.render_stateful_widget(editor, editor_rect, &mut tab.editor);
                     let source = swatches::LinkSource {
                         buffer,
@@ -305,6 +298,10 @@ pub(super) fn draw_pane_content(
                         draw_editor_preview(f, ctx, markdown_preview_rect, source, preview, hits);
                     markdown_link_hits = links;
                     select_regions = vec![region];
+                }
+                if let Some(preview) = tab.table_preview.as_mut().filter(|_| !waiting) {
+                    let source = (&**buffer, &*text, tab.editor.scroll_line() as usize);
+                    table::draw(f, theme, markdown_preview_rect, source, preview, hits);
                 }
                 #[cfg(feature = "svg")]
                 {

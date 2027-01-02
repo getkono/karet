@@ -125,7 +125,7 @@ change.
 These get an icon, a display name, and renderer routing, but open as plain
 (un-highlighted) text. Highlighting can be added later by wiring a grammar.
 
-- **Data:** CSV/TSV, generic `*.lock` files not matched by a known lockfile name.
+- **Data:** CSV, TSV (with a [table preview](#tsv-preview)), generic `*.lock` files not matched by a known lockfile name.
 - **Config:** git dotfiles (`.gitignore`, `.gitattributes`, `.gitkeep`).
 - **Prose / docs:** plain text, `LICENSE` / `LICENCE` / `COPYING` / `AUTHORS`.
 - **Shells:** Ksh.
@@ -180,13 +180,13 @@ placeholder.
 
 ## Markdown preview
 
-`Markdown/SVG: Toggle Preview to the Side` (`Ctrl+K V`) renders CommonMark plus GitHub
+`Markdown/SVG/TSV: Toggle Preview to the Side` (`Ctrl+K V`) renders CommonMark plus GitHub
 tables, task lists and strikethrough, with fenced code highlighted and
 [mermaid](configuration.md#markdown) diagrams drawn. Embedded HTML maps onto the same
 model through a curated subset; everything else is a deliberate non-goal recorded in
 [scope.md](scope.md#markdown-preview).
 
-`Markdown/SVG: Toggle Full-Pane Preview` (the expand button beside the eye) shows the
+`Markdown/SVG/TSV: Toggle Full-Pane Preview` (the expand button beside the eye) shows the
 preview across the whole pane, hiding the source; the arrows, Page Up/Down and
 Home/End scroll it, and the source stays scrolled to match. Neither typing nor
 pasting edits the hidden source, but `Ctrl+S` still saves it. An open merge conflict
@@ -259,6 +259,25 @@ the size of the pane, so it is as sharp as the terminal allows, up to 4,000,000 
 
 Without the `svg` feature an SVG file is text only. An SVG inside a Markdown document is
 still a chip.
+
+## TSV preview
+
+A `.tsv` file opens as editable text, and the two Markdown preview commands above
+(`Ctrl+K V`, and the same two buttons in the tab strip) show it as a read-only table
+beside its source or across the whole pane. The table is the buffer as it stands, saved
+or not.
+
+- The first line is the header. It stays in place while the rows scroll under it.
+- Each column is as wide as its longest value; nothing is cut or wrapped. A table wider
+  than its pane scrolls sideways with its scrollbar, a horizontal wheel, or Shift and
+  the wheel.
+- The table and its source scroll together, each row level with its own line
+  while word wrap is off in the source.
+- Values are split at tabs and lines only, as the `text/tab-separated-values` format
+  defines: quotation marks and backslashes are shown as they are. A line with fewer
+  values than the others leaves its last columns empty.
+
+CSV files have no table preview.
 
 ## Planned / not yet supported
 

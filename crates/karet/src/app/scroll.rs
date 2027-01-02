@@ -142,6 +142,7 @@ impl App {
             ScrollSurface::TabRows => self.scroll_tab_rows_to(position, viewport),
             ScrollSurface::TabColumns => self.scroll_tab_columns_to(position),
             ScrollSurface::EditorPreview => self.set_markdown_preview_scroll(position),
+            ScrollSurface::EditorPreviewColumns => self.scroll_table_columns_to(position),
             ScrollSurface::GithubPage => self.scroll_github_page_to(position, viewport),
             ScrollSurface::GithubPullRequestCommits => {
                 if let Some(view) = self.github.active_page_mut() {
@@ -319,23 +320,29 @@ impl App {
         }
     }
 
-    /// Scroll the active code tab's in-editor Markdown preview and align the
-    /// source editor to the preview's nearest source anchor.
+    /// Scroll the active code tab's in-editor Markdown or TSV preview and align the
+    /// source editor to what the preview then shows first.
     pub(super) fn scroll_markdown_preview(&mut self, delta: i32) {
-        let current = self
-            .tabs
-            .get(self.active)
-            .and_then(|tab| tab.markdown_preview.as_ref())
-            .map_or(0, |preview| usize::from(preview.scroll));
+        let current = self.tabs.get(self.active).map_or(0, |tab| {
+            match (&tab.table_preview, &tab.markdown_preview) {
+                (Some(table), _) => table.view.row(),
+                (None, Some(preview)) => usize::from(preview.scroll),
+                (None, None) => 0,
+            }
+        });
         let next = (current as i64 + i64::from(delta)).max(0) as usize;
         self.set_markdown_preview_scroll(next);
     }
 
-    /// Put the in-editor Markdown preview's first visible wrapped line at `position`.
+    /// Put the in-editor Markdown preview's first visible wrapped line, or the table
+    /// preview's first visible row, at `position`.
     ///
     /// The source pane follows, exactly as it does for the wheel: the two are kept in
     /// sync through the preview's source anchors, so a dragged preview bar must not
-    /// leave the code beside it behind.
+    /// leave the code beside it behind. A table row's offset is its source line's: the
+    /// pinned header covers the line scrolled to, so the rows below it sit level with
+    /// their own lines beside them. Sharing the pane, the table scrolls past its end as
+    /// its source does; filling it, the table stops at its last page.
     pub(super) fn set_markdown_preview_scroll(&mut self, position: usize) {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
@@ -343,6 +350,17 @@ impl App {
         let TabKind::Code { buffer, .. } = &tab.kind else {
             return;
         };
+        if let Some(table) = tab.table_preview.as_mut() {
+            let rows = table.data.row_count();
+            let row = position.min(if table.full_pane {
+                rows.saturating_sub(table.view.visible_rows())
+            } else {
+                rows
+            });
+            table.view.scroll_to_row(row);
+            tab.editor.scroll_to_line(clamp_u32(row));
+            return;
+        }
         let Some(preview) = tab.markdown_preview.as_mut() else {
             return;
         };
@@ -354,6 +372,38 @@ impl App {
         let last = buffer.line_count().saturating_sub(1);
         tab.editor
             .scroll_to_line(u32::try_from(source.min(last)).unwrap_or(u32::MAX));
+    }
+
+    /// Pan the active tab's table preview by `delta` terminal columns. Returns `false`,
+    /// doing nothing, when it has none.
+    pub(super) fn scroll_table_columns(&mut self, delta: i32) -> bool {
+        let Some(table) = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.table_preview.as_ref())
+        else {
+            return false;
+        };
+        let step = usize::try_from(delta.unsigned_abs()).unwrap_or(usize::MAX);
+        let column = if delta < 0 {
+            table.view.column().saturating_sub(step)
+        } else {
+            table.view.column().saturating_add(step)
+        };
+        self.scroll_table_columns_to(column);
+        true
+    }
+
+    /// Put the table preview's leftmost terminal column at `position`; the next paint
+    /// clamps it to the table.
+    fn scroll_table_columns_to(&mut self, position: usize) {
+        if let Some(table) = self
+            .tabs
+            .get_mut(self.active)
+            .and_then(|tab| tab.table_preview.as_mut())
+        {
+            table.view.scroll_to_column(position);
+        }
     }
 }
 
