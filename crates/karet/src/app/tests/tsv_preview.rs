@@ -225,6 +225,62 @@ fn the_wheel_scrolls_the_table_with_its_source_and_pans_it_alone() {
     assert_eq!(scrolled(&app), (20, 3, 20));
 }
 
+/// Draw a frame, check that every table row below the header shows the record of the
+/// source line beside it, and return those records.
+fn level_records(app: &mut App) -> Vec<String> {
+    let table = table_rows(app);
+    let buffer = frame(app, SIZE.0, SIZE.1);
+    let source = app.last_frame.editor_rect();
+    let mut records = Vec::new();
+    for (y, row) in (source.y..source.bottom()).zip(&table).skip(1) {
+        let line: String = (source.x..source.right())
+            .map(|x| buffer[(x, y)].symbol())
+            .collect();
+        // Neither a line number nor a scrollbar starts with the letter a record does.
+        let beside = line.split_whitespace().find(|word| word.starts_with('r'));
+        let record = row.split_whitespace().find(|word| word.starts_with('r'));
+        assert_eq!(record, beside, "{row:?} is beside {line:?}");
+        records.extend(record.map(str::to_owned));
+    }
+    records
+}
+
+#[test]
+fn the_table_stays_level_with_its_source_to_the_end_and_past_it() {
+    let mut app = tsv_app(&numbered(60));
+    app.dispatch(Command::MarkdownPreviewSide);
+    assert_eq!(level_records(&mut app)[0], "r1");
+
+    send_key(&mut app, KeyCode::End, KeyModifiers::CONTROL);
+    let page = level_records(&mut app);
+    assert!(page.len() > 10, "{page:?}");
+    assert_eq!(page.last().map(String::as_str), Some("r60"));
+
+    // On past the end, with the wheel over the source and then over the table.
+    let source = app.last_frame.editor_rect();
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: source.x + source.width / 2,
+        row: source.y + 1,
+        modifiers: KeyModifiers::NONE,
+    });
+    let past = level_records(&mut app);
+    assert!(past.len() < page.len(), "{past:?}");
+    wheel(&mut app, MouseEventKind::ScrollDown, KeyModifiers::NONE);
+    assert!(level_records(&mut app).len() < past.len());
+    for _ in 0..20 {
+        wheel(&mut app, MouseEventKind::ScrollDown, KeyModifiers::NONE);
+    }
+    assert!(level_records(&mut app).is_empty());
+    assert_eq!(scrolled(&app), (60, 0, 60));
+
+    // A table that fills the pane shows its last page instead.
+    app.dispatch(Command::MarkdownPreviewFullPane);
+    let rows = table_rows(&mut app);
+    assert!(rows[1].starts_with('r'), "{rows:?}");
+    assert!(rows[rows.len() - 2].starts_with("r60 "), "{rows:?}");
+}
+
 #[test]
 fn the_table_has_its_own_scrollbars() {
     let mut app = tsv_app(&numbered(60));
@@ -284,6 +340,18 @@ fn a_background_panes_table_scrolls_from_its_own_bar() {
     assert_eq!(column, Some(1));
 }
 
+/// Give the waiting active tab its text, at the version its placeholder already had.
+fn finish_loading(app: &mut App, source: &str) {
+    let tab = &mut app.tabs[app.active];
+    if let TabKind::Code { buffer, text, .. } = &mut tab.kind {
+        let loaded = TextBuffer::from_text(source);
+        assert_eq!(loaded.version(), buffer.version());
+        *text = loaded.text_snapshot();
+        *buffer = Arc::new(loaded);
+    }
+    tab.fill_caret = None;
+}
+
 #[test]
 fn a_tab_still_waiting_for_its_text_says_so_and_then_shows_it() {
     let mut app = tsv_app("");
@@ -296,14 +364,19 @@ fn a_tab_still_waiting_for_its_text_says_so_and_then_shows_it() {
     app.tabs[idx].fill_error = Some("no such file".to_owned());
     assert_eq!(table_rows(&mut app)[0], "no such file");
 
-    // The loaded text can carry the placeholder's own version.
-    if let TabKind::Code { buffer, text, .. } = &mut app.tabs[idx].kind {
-        let loaded = TextBuffer::from_text("id\n1\n");
-        assert_eq!(loaded.version(), buffer.version());
-        *text = loaded.text_snapshot();
-        *buffer = Arc::new(loaded);
-    }
-    app.tabs[idx].fill_caret = None;
+    finish_loading(&mut app, "id\n1\n");
+    assert_eq!(table_rows(&mut app)[..2], ["id", "1"]);
+}
+
+#[test]
+fn a_side_table_opened_while_its_text_loads_shows_it_once_it_arrives() {
+    let mut app = tsv_app("");
+    let idx = app.active;
+    app.tabs[idx].fill_caret = Some(LineCol::new(0, 0));
+    app.dispatch(Command::MarkdownPreviewSide);
+    assert!(table_rows(&mut app).iter().all(String::is_empty));
+
+    finish_loading(&mut app, "id\n1\n");
     assert_eq!(table_rows(&mut app)[..2], ["id", "1"]);
 }
 

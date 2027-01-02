@@ -341,7 +341,8 @@ impl App {
     /// sync through the preview's source anchors, so a dragged preview bar must not
     /// leave the code beside it behind. A table row's offset is its source line's: the
     /// pinned header covers the line scrolled to, so the rows below it sit level with
-    /// their own lines beside them.
+    /// their own lines beside them. Sharing the pane, the table scrolls past its end as
+    /// its source does; filling it, the table stops at its last page.
     pub(super) fn set_markdown_preview_scroll(&mut self, position: usize) {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
@@ -350,8 +351,12 @@ impl App {
             return;
         };
         if let Some(table) = tab.table_preview.as_mut() {
-            let last = table.data.row_count();
-            let row = position.min(last.saturating_sub(table.view.visible_rows()));
+            let rows = table.data.row_count();
+            let row = position.min(if table.full_pane {
+                rows.saturating_sub(table.view.visible_rows())
+            } else {
+                rows
+            });
             table.view.scroll_to_row(row);
             tab.editor.scroll_to_line(clamp_u32(row));
             return;

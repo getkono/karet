@@ -271,7 +271,8 @@ or not.
 - Each column is as wide as its longest value; nothing is cut or wrapped. A table wider
   than its pane scrolls sideways with its scrollbar, a horizontal wheel, or Shift and
   the wheel.
-- The table and its source scroll together, each row level with its own line.
+- The table and its source scroll together, each row level with its own line
+  while word wrap is off in the source.
 - Values are split at tabs and lines only, as the `text/tab-separated-values` format
   defines: quotation marks and backslashes are shown as they are. A line with fewer
   values than the others leaves its last columns empty.

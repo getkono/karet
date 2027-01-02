@@ -23,7 +23,8 @@ const SEPARATOR_WIDTH: usize = 3;
 /// Tab-separated values, split into records with every column measured.
 ///
 /// The first record is the header. Records are kept one per source line, blank lines
-/// included, so the header is line 0 of the text and data row `n` is line `n + 1`.
+/// included, so the header is line 0 of a [`TextBuffer`](karet_text::TextBuffer)
+/// holding the text, and data row `n` is its line `n + 1`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableData {
     text: String,
@@ -37,18 +38,16 @@ impl TableData {
     /// Read `text` as tab-separated values.
     ///
     /// Follows the `text/tab-separated-values` registration: a tab ends a field, a line
-    /// ending (`\n` or `\r\n`) ends a record, and nothing is quoted or escaped, so a
-    /// quotation mark or a backslash is part of its value. Records may differ in
-    /// length: a short one leaves its last columns empty. Any text is valid.
+    /// ending ends a record, and nothing is quoted or escaped, so a quotation mark or a
+    /// backslash is part of its value. Lines end wherever the editor ends them, which is
+    /// not only at `\n` (see [`karet_text::lines`]). Records may differ in length: a
+    /// short one leaves its last columns empty. Any text is valid.
     #[must_use]
     pub fn from_tsv(text: impl Into<String>) -> Self {
         let text = text.into();
         let mut records = Vec::new();
         let mut widths: Vec<usize> = Vec::new();
-        let mut start = 0;
-        for line in text.split_inclusive('\n') {
-            let record = line.strip_suffix('\n').unwrap_or(line);
-            let record = record.strip_suffix('\r').unwrap_or(record);
+        for record in karet_text::lines(&text) {
             for (column, value) in record.split('\t').enumerate() {
                 let width = display_width(value);
                 match widths.get_mut(column) {
@@ -56,8 +55,9 @@ impl TableData {
                     None => widths.push(width),
                 }
             }
+            // `record` is a slice of `text`: their addresses differ by its offset.
+            let start = record.as_ptr().addr() - text.as_ptr().addr();
             records.push(start..start + record.len());
-            start += line.len();
         }
         Self {
             text,
@@ -132,8 +132,10 @@ impl TableViewState {
         self.visible_rows
     }
 
-    /// Show `row` first below the header. The next frame clamps it so that the last
-    /// row never leaves the bottom of the view.
+    /// Show `row` first below the header. Like the editor, the table scrolls past its
+    /// end: the next frame clamps `row` to [`TableData::row_count`], where only the
+    /// header is left. To stop at a full page, stay [`visible_rows`](Self::visible_rows)
+    /// short of that.
     pub const fn scroll_to_row(&mut self, row: usize) {
         self.row = row;
     }
@@ -189,9 +191,7 @@ impl StatefulWidget for TableView<'_> {
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
         let area = area.intersection(buf.area);
         state.visible_rows = usize::from(area.height.saturating_sub(1));
-        state.row = state
-            .row
-            .min(self.data.row_count().saturating_sub(state.visible_rows));
+        state.row = state.row.min(self.data.row_count());
         state.column = state
             .column
             .min(self.data.width().saturating_sub(area.width.into()));
@@ -301,6 +301,19 @@ mod tests {
     }
 
     #[test]
+    fn records_break_where_the_text_buffer_breaks_lines() {
+        let text = "h\r1\u{b}2\u{c}3\u{85}4\u{2028}é\t日\u{2029}6\r\n\r7\n";
+        let data = TableData::from_tsv(text);
+        let buffer = karet_text::TextBuffer::from_text(text);
+        // The buffer also counts the empty line after the final break.
+        assert_eq!(data.records.len() + 1, buffer.line_count());
+        for index in 0..data.records.len() {
+            let record = data.record(index).collect::<Vec<_>>().join("\t");
+            assert_eq!(Some(record), buffer.line(index), "line {index}");
+        }
+    }
+
+    #[test]
     fn quotes_and_backslashes_are_ordinary_text() {
         let data = TableData::from_tsv("a\tb\n\"x\ty\"\\n\n");
         assert_eq!(data.row(0).collect::<Vec<_>>(), ["\"x", "y\"\\n"]);
@@ -356,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_scroll_under_the_pinned_header_and_stop_at_the_last() {
+    fn rows_scroll_under_the_pinned_header_until_only_it_is_left() {
         let data = numbered(10);
         let mut state = TableViewState::default();
         state.scroll_to_row(4);
@@ -367,13 +380,13 @@ mod tests {
         );
         assert_eq!((state.row(), state.visible_rows()), (4, 3));
 
+        state.scroll_to_row(9);
+        let buf = render(&data, &mut state, 12, 4);
+        assert_eq!(lines(&buf), ["id  │ value", "r10 │ v10", "", ""]);
         state.scroll_to_row(usize::MAX);
         let buf = render(&data, &mut state, 12, 4);
-        assert_eq!(state.row(), 7);
-        assert_eq!(lines(&buf)[3], "r10 │ v10");
-        // Room for everything: nothing is left scrolled away.
-        let _ = render(&data, &mut state, 12, 30);
-        assert_eq!(state.row(), 0);
+        assert_eq!(state.row(), 10);
+        assert_eq!(lines(&buf), ["id  │ value", "", "", ""]);
     }
 
     #[test]
