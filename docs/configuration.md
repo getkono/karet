@@ -256,7 +256,7 @@ the typing after it in two steps rather than one.
 | `autoSaveDelay` | number | `1000` | Delay (ms) for `afterDelay`. |
 | `encoding` | `"auto"`\|`"utf-8"`\|`"utf-8-bom"` | `"auto"` | Encoding on save: `auto` keeps the file's own (no BOM for a new file), `utf-8` drops a byte-order mark, `utf-8-bom` writes one. An `.editorconfig` `charset` overrides it. |
 | `eol` | `"auto"`\|`"lf"`\|`"crlf"` | `"auto"` | Line-ending style on save. |
-| `exclude` | string[] | `[]` | Globs hidden from the file explorer. |
+| `exclude` | string[] | `[]` | Globs hidden from the file explorer, relative to the workspace root. A folder is hidden by its own name (`"vendor"`); `"vendor/**"` hides only what is inside it. |
 | `watcherExclude` | string[] | `[]` | Globs excluded from the filesystem watcher. |
 | `backup` | bool | `true` | Keep crash-recovery backups of unsaved buffers (see below). |
 | `backupInterval` | number | `30000` | Milliseconds a buffer stays dirty before its backup is written. |
@@ -292,7 +292,7 @@ was, and applies the setting once `colorTheme` itself changes.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `exclude` | string[] | `[]` | Globs excluded from workspace search. |
+| `exclude` | string[] | `[]` | Globs excluded from workspace search and quick open. Both list dotfiles by default (never `.git` or gitignored files); `[".*"]` hides them. |
 | `useIgnoreFiles` | bool | `true` | Honour `.gitignore` / `.ignore`. |
 | `smartCase` | bool | `true` | Case-insensitive unless the query has an uppercase letter. |
 
@@ -379,8 +379,9 @@ the moment you turn the setting on and is retired the moment you turn it off, ra
 than sitting there as a list that could only ever be empty.
 
 The scan walks the same corpus workspace search does, across every workspace root:
-gitignore-aware, honouring your `search.exclude` globs, skipping binary and oversize
-files, with `.git`, `target`, and `node_modules` pruned. It applies the same scope
+gitignore-aware, dotfiles included, honouring your `search.exclude` globs, skipping
+binary and oversize files, with version-control metadata (`.git`, `.hg`, `.jj`,
+`.svn`), `target`, and `node_modules` pruned. It applies the same scope
 settings as the editor, so with the defaults it checks prose documents and source
 comments and nothing else, and it resolves each file's dictionary through
 `.editorconfig` exactly as an open document does. Files you have open are answered

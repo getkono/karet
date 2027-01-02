@@ -781,7 +781,7 @@ pub enum Encoding {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Search {
-    /// Glob patterns excluded from workspace search.
+    /// Glob patterns excluded from workspace search and quick open.
     pub exclude: Vec<String>,
     /// Honour `.gitignore` / `.ignore` files when searching.
     pub use_ignore_files: bool,

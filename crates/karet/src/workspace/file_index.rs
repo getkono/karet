@@ -30,6 +30,8 @@ pub(crate) struct Scan {
 /// The workspace's file list for quick-open.
 pub(crate) struct FileIndex {
     root: PathBuf,
+    /// The `search.exclude` globs a local walk hides paths by.
+    excludes: Vec<String>,
     /// `(display, absolute)` pairs sorted by display path.
     files: Vec<(String, PathBuf)>,
     /// Whether any walk has landed yet.
@@ -60,6 +62,7 @@ impl FileIndex {
         let (tx, rx) = mpsc::unbounded_channel();
         Self {
             root,
+            excludes: Vec::new(),
             files: Vec::new(),
             loaded: false,
             scanning: None,
@@ -78,6 +81,23 @@ impl FileIndex {
     /// answers with [`accept_listing`](Self::accept_listing).
     pub(crate) fn walk_through_backend(&mut self) {
         self.through_backend = true;
+    }
+
+    /// Hide the paths `excludes` (`search.exclude`) matches, walking again when
+    /// they changed under a list already asked for.
+    ///
+    /// A backend's walk applies its own configuration's globs, which is where
+    /// these came from, so there the change only makes a walk due.
+    pub(crate) fn set_excludes(&mut self, excludes: &[String]) {
+        if self.excludes == excludes {
+            return;
+        }
+        self.excludes = excludes.to_vec();
+        // A path left out by the old globs may be listed by the new ones.
+        self.ignored.clear();
+        if self.loaded || self.scanning.is_some() {
+            self.request_scan();
+        }
     }
 
     /// Index `root` instead, dropping everything known about the old one.
@@ -157,11 +177,12 @@ impl FileIndex {
             return;
         }
         let root = self.root.clone();
+        let excludes = self.excludes.clone();
         let tx = self.tx.clone();
         let started = std::thread::Builder::new()
             .name("karet-file-index".to_string())
             .spawn(move || {
-                let files = list_files(&root);
+                let files = list_files(&root, &excludes);
                 // The receiver is gone only when the app is shutting down.
                 let _ = tx.send(Scan { root, files });
             });
@@ -296,13 +317,14 @@ impl FileIndex {
     }
 }
 
-/// Whether a workspace walk could list `relative`: hidden entries and the
+/// Whether a workspace walk could list `relative`: VCS metadata and the
 /// pruned heavyweight dirs never appear, so changes there cost nothing.
 fn walked(relative: &Path) -> bool {
     relative.components().all(|component| {
-        component.as_os_str().to_str().is_none_or(|name| {
-            !name.starts_with('.') && !karet_search::IGNORED_DIRS.contains(&name)
-        })
+        component
+            .as_os_str()
+            .to_str()
+            .is_none_or(|name| !karet_search::IGNORED_DIRS.contains(&name))
     })
 }
 
@@ -313,8 +335,6 @@ mod tests {
     /// A temporary workspace holding `files` (relative paths, created with
     /// their parent directories).
     fn workspace(files: &[&str]) -> tempfile::TempDir {
-        // A visible name: `tempdir()`'s default `.tmp` prefix would make the
-        // workspace root itself a hidden directory.
         let dir = tempfile::Builder::new()
             .prefix("karet-index")
             .tempdir()
@@ -409,17 +429,62 @@ mod tests {
     }
 
     #[test]
-    fn hidden_pruned_and_outside_paths_walk_nothing() {
-        let (dir, mut index, _rx) = loaded(&["a.rs", ".git/index", "target/x", ".env"]);
+    fn pruned_and_outside_paths_walk_nothing() {
+        let (dir, mut index, _rx) = loaded(&["a.rs", ".git/index", "target/x"]);
         assert_eq!(displays(&index), ["a.rs"]);
         let changed = index.on_fs_changed(&[
             dir.path().join(".git/index"),
             dir.path().join("target/x"),
-            dir.path().join(".env"),
             std::env::temp_dir(),
         ]);
         assert!(!changed);
         assert!(index.scanning.is_none());
+    }
+
+    #[test]
+    fn dotfiles_are_listed_and_a_new_one_walks_again() {
+        let (dir, mut index, mut rx) = loaded(&[".gitattributes", ".github/ci.yml", "a.rs"]);
+        assert_eq!(
+            displays(&index),
+            [".gitattributes", ".github/ci.yml", "a.rs"]
+        );
+        let _ = std::fs::write(dir.path().join(".github/new.yml"), "x");
+        index.on_fs_changed(&[dir.path().join(".github/new.yml")]);
+        assert!(land(&mut index, &mut rx));
+        assert!(displays(&index).contains(&".github/new.yml"));
+    }
+
+    #[test]
+    fn changed_excludes_walk_again_and_unchanged_ones_do_not() {
+        let (_dir, mut index, mut rx) = loaded(&[".env", "a.rs", "vendor/v.rs"]);
+        let globs = [".*".to_string(), "vendor/**".to_string()];
+        index.set_excludes(&globs);
+        assert!(land(&mut index, &mut rx));
+        assert_eq!(displays(&index), ["a.rs"]);
+
+        index.set_excludes(&globs);
+        assert!(index.scanning.is_none(), "the same globs walk nothing");
+
+        index.set_excludes(&[]);
+        assert!(land(&mut index, &mut rx));
+        assert_eq!(displays(&index), [".env", "a.rs", "vendor/v.rs"]);
+    }
+
+    #[test]
+    fn excludes_set_during_a_walk_owe_another_and_before_it_cost_nothing() {
+        let dir = workspace(&["a.rs", "b.md"]);
+        let mut index = FileIndex::new(dir.path().to_path_buf());
+        let mut rx = index.take_receiver().expect("receiver");
+        index.set_excludes(&["*.rs".to_string()]);
+        assert!(index.scanning.is_none(), "nothing walks before it is asked");
+        index.ensure_started();
+        index.set_excludes(&["*.md".to_string()]);
+        assert!(land(&mut index, &mut rx));
+        assert!(
+            land(&mut index, &mut rx),
+            "the walk in flight used old globs"
+        );
+        assert_eq!(displays(&index), ["a.rs"]);
     }
 
     #[test]
@@ -472,7 +537,7 @@ mod tests {
         let _ = std::fs::write(&log, "x");
         index.on_fs_changed(std::slice::from_ref(&log));
         assert!(land(&mut index, &mut rx));
-        assert_eq!(displays(&index), ["a.rs"]);
+        assert_eq!(displays(&index), [".gitignore", "a.rs"]);
         index.on_fs_changed(std::slice::from_ref(&log));
         assert!(
             index.scanning.is_none(),
@@ -481,7 +546,7 @@ mod tests {
         let _ = std::fs::write(dir.path().join(".gitignore"), "");
         index.on_fs_changed(&[dir.path().join(".gitignore")]);
         assert!(land(&mut index, &mut rx));
-        assert_eq!(displays(&index), ["a.rs", "build.log"]);
+        assert_eq!(displays(&index), [".gitignore", "a.rs", "build.log"]);
     }
 
     #[test]
@@ -525,10 +590,11 @@ mod tests {
     }
 
     #[test]
-    fn walked_skips_hidden_and_pruned_components() {
+    fn walked_skips_only_pruned_components() {
         assert!(walked(Path::new("src/main.rs")));
         assert!(!walked(Path::new("node_modules/x/index.js")));
-        assert!(!walked(Path::new("src/.cache/x")));
+        assert!(walked(Path::new(".github/workflows/ci.yml")));
+        assert!(!walked(Path::new("sub/.git/index")));
     }
 
     /// An index whose walks are the backend's, for a root on another machine.
@@ -581,6 +647,18 @@ mod tests {
             Some(PathBuf::from("/remote/repo")),
             "a new path walks again"
         );
+    }
+
+    /// The backend applies the globs itself, so a change only asks it again.
+    #[test]
+    fn changed_excludes_ask_the_backend_for_another_walk() {
+        let mut index = remote_index();
+        index.ensure_started();
+        let _ = index.take_walk_request();
+        index.accept_listing(vec![PathBuf::from("/remote/repo/a.rs")]);
+
+        index.set_excludes(&["*.rs".to_string()]);
+        assert!(index.take_walk_request().is_some());
     }
 
     /// The backend names its workspace on attach; the old root's list is gone

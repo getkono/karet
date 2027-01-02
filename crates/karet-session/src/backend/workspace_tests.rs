@@ -45,6 +45,14 @@ async fn answer(
 
 /// A session rooted at a scratch workspace containing `files`.
 fn workspace(files: &[(&str, &[u8])]) -> Option<(tempfile::TempDir, LocalBackend, EventRx)> {
+    workspace_with(files, crate::config::Settings::default())
+}
+
+/// [`workspace`], with the session configured by `settings`.
+fn workspace_with(
+    files: &[(&str, &[u8])],
+    settings: crate::config::Settings,
+) -> Option<(tempfile::TempDir, LocalBackend, EventRx)> {
     let dir = tempfile::tempdir().ok()?;
     for (name, bytes) in files {
         let path = dir.path().join(name);
@@ -53,6 +61,7 @@ fn workspace(files: &[(&str, &[u8])]) -> Option<(tempfile::TempDir, LocalBackend
     }
     let config = SessionConfig {
         roots: vec![dir.path().to_path_buf()],
+        loaded_config: crate::config::LoadedConfig::from_settings(settings),
         ..SessionConfig::default()
     };
     let (session, events, _snaps) = Session::new(config);
@@ -181,6 +190,36 @@ async fn listing_files_walks_the_session_root_without_being_told_it() -> TestRes
     Ok(())
 }
 
+/// Quick-open lists dotfiles, and the configured `search.exclude` applies to it
+/// as it does to a search.
+#[tokio::test]
+async fn listing_files_includes_dotfiles_and_applies_search_exclude() -> TestResult {
+    let mut settings = crate::config::Settings::default();
+    settings.search.exclude = vec!["vendor/**".to_owned()];
+    let (dir, backend, mut events) = workspace_with(
+        &[
+            (".gitattributes", b"x"),
+            (".git/HEAD", b"x"),
+            ("vendor/v.rs", b"x"),
+        ],
+        settings,
+    )
+    .ok_or("a scratch workspace")?;
+
+    let event = answer(
+        &backend,
+        &mut events,
+        WorkspaceCommand::ListFiles { limit: 100 },
+    )
+    .await;
+
+    let Some(Event::FilesListed { files, .. }) = event else {
+        return Err(format!("expected FilesListed, got {event:?}").into());
+    };
+    assert_eq!(files, [dir.path().join(".gitattributes")]);
+    Ok(())
+}
+
 /// A session with no root cannot walk anything, but a client still has an
 /// outstanding request. It must be answered — emptily — rather than dropped.
 #[tokio::test]
@@ -228,6 +267,67 @@ async fn reading_a_directory_answers_with_its_children() -> TestResult {
         .map(|entry| entry.label().to_owned())
         .collect();
     assert_eq!(labels, ["src", "top.rs"]);
+    Ok(())
+}
+
+/// The configured `files.exclude` reaches a listing, its globs relative to the
+/// workspace root even when a subdirectory is what is listed.
+#[tokio::test]
+async fn reading_a_directory_applies_files_exclude_from_the_root() -> TestResult {
+    let mut settings = crate::config::Settings::default();
+    settings.files.exclude = vec!["src/gen.rs".to_owned()];
+    let (dir, backend, mut events) =
+        workspace_with(&[("src/gen.rs", b"x"), ("src/lib.rs", b"x")], settings)
+            .ok_or("a scratch workspace")?;
+
+    let event = answer(
+        &backend,
+        &mut events,
+        WorkspaceCommand::ReadDirectory {
+            path: dir.path().join("src"),
+            show_hidden: true,
+            respect_gitignore: true,
+        },
+    )
+    .await;
+
+    let Some(Event::DirectoryListed { result, .. }) = event else {
+        return Err(format!("expected DirectoryListed, got {event:?}").into());
+    };
+    let entries = result?;
+    let labels: Vec<&str> = entries.iter().map(|entry| entry.label()).collect();
+    assert_eq!(labels, ["lib.rs"]);
+    Ok(())
+}
+
+/// A directory outside every workspace root is the base of its own
+/// `files.exclude` globs: an anchored glob matches its direct children.
+#[tokio::test]
+async fn reading_a_directory_outside_every_root_applies_files_exclude_from_itself() -> TestResult {
+    let mut settings = crate::config::Settings::default();
+    settings.files.exclude = vec!["/gen.rs".to_owned()];
+    let (_dir, backend, mut events) = workspace_with(&[], settings).ok_or("a scratch workspace")?;
+    let outside = tempfile::tempdir()?;
+    std::fs::write(outside.path().join("gen.rs"), b"x")?;
+    std::fs::write(outside.path().join("lib.rs"), b"x")?;
+
+    let event = answer(
+        &backend,
+        &mut events,
+        WorkspaceCommand::ReadDirectory {
+            path: outside.path().to_path_buf(),
+            show_hidden: true,
+            respect_gitignore: true,
+        },
+    )
+    .await;
+
+    let Some(Event::DirectoryListed { result, .. }) = event else {
+        return Err(format!("expected DirectoryListed, got {event:?}").into());
+    };
+    let entries = result?;
+    let labels: Vec<&str> = entries.iter().map(|entry| entry.label()).collect();
+    assert_eq!(labels, ["lib.rs"]);
     Ok(())
 }
 

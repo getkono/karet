@@ -12,11 +12,12 @@ use crate::SearchQuery;
 use crate::apply_replacements;
 
 /// Directory names every workspace walk prunes outright, on top of the
-/// gitignore/hidden filters (also pruned by `karet-watch`'s watcher
-/// enumeration, which reads this list): VCS metadata and the classic
+/// gitignore filters (also pruned by `karet-watch`'s watcher enumeration, which
+/// reads this list): VCS metadata, which a walk that lists dotfiles would
+/// otherwise search and a workspace replace would corrupt, and the classic
 /// heavyweight build/dependency trees, which drown results even when a
 /// workspace has no `.gitignore`.
-pub const IGNORED_DIRS: &[&str] = &[".git", "target", "node_modules"];
+pub const IGNORED_DIRS: &[&str] = &[".git", ".hg", ".jj", ".svn", "target", "node_modules"];
 
 /// A file together with its matches, streamed from a workspace search.
 #[derive(Clone, Debug)]
@@ -34,10 +35,10 @@ pub(crate) const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Walk `root` and run `query`, invoking `sink` once per file with matches.
 ///
-/// The walk honors `.gitignore`/hidden-file conventions and the query's
-/// `includes`/`excludes` globs (ripgrep `-g` semantics), and skips binary and
-/// oversize files. Results stream through `sink` as each matching file is
-/// found.
+/// The walk honors `.gitignore` and the query's `includes`/`excludes` globs
+/// (ripgrep `-g` semantics), and skips binary and oversize files. Dotfiles are
+/// searched like any other file; only the [`IGNORED_DIRS`] are always pruned.
+/// Results stream through `sink` as each matching file is found.
 ///
 /// The current walk is single-threaded; a parallel
 /// [`ignore::WalkBuilder::build_parallel`]-based path is a deferred
@@ -198,7 +199,7 @@ fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Walk `root` gitignore-aware and hand every readable text file to `sink`.
 ///
 /// The walk applies exactly the filters [`search_workspace`] does — `.gitignore`
-/// and hidden-file conventions, the pruned [`IGNORED_DIRS`], ripgrep `-g` semantics
+/// (dotfiles are visited), the pruned [`IGNORED_DIRS`], ripgrep `-g` semantics
 /// for `includes`/`excludes`, and the binary/oversize/non-UTF-8 skips — so a consumer
 /// that needs the *files* rather than pattern matches (a workspace linter, a
 /// spell-check pass, an indexer) sees the same corpus a search would.
@@ -228,20 +229,34 @@ pub fn walk_text_files(
 
 /// Walk `root` gitignore-aware and yield the path of every regular file in it.
 ///
-/// The walk prunes exactly what [`walk_text_files`] does — `.gitignore` and
-/// hidden-file conventions (ignore files above `root` included, and honored even
-/// outside a git repository) and the [`IGNORED_DIRS`] — and never follows
+/// The walk prunes exactly what [`walk_text_files`] does — what `.gitignore`
+/// names (ignore files above `root` included, and honored even outside a git
+/// repository) and the [`IGNORED_DIRS`], but no dotfiles — and never follows
 /// symlinks, so a link cycle cannot stall it and a link is never listed. Unlike
 /// [`walk_text_files`] it reads no contents: binary, oversize and non-UTF-8 files
 /// are yielded too, which suits a file picker that lists every file it could open.
 ///
+/// `excludes` hides paths by glob with the same semantics [`walk_text_files`]
+/// gives them, except that a glob that does not compile hides nothing rather
+/// than failing the walk: a typo in one must not empty a file picker. A blank
+/// glob hides nothing in either walk.
+///
 /// The iterator is lazy and single-threaded; entries the walk cannot read (a
 /// directory without permission) are skipped. Paths are yielded in walk order,
 /// so a consumer wanting a stable listing sorts them.
-pub fn walk_files(root: &Path) -> impl Iterator<Item = PathBuf> {
-    // With no include/exclude globs there is nothing to compile, so the build
-    // cannot fail; an `Err` would yield an empty walk rather than a panic.
-    build_walk(root, &[], &[])
+pub fn walk_files(root: &Path, excludes: &[String]) -> impl Iterator<Item = PathBuf> + use<> {
+    let usable: Vec<String> = excludes
+        .iter()
+        .filter(|glob| {
+            ignore::overrides::OverrideBuilder::new(root)
+                .add(&exclude_override(glob))
+                .is_ok()
+        })
+        .cloned()
+        .collect();
+    // Every glob left compiles; an `Err` would still yield an empty walk rather
+    // than a panic.
+    build_walk(root, &[], &usable)
         .into_iter()
         .flatten()
         .flatten()
@@ -280,6 +295,9 @@ fn build_walk(
 ) -> Result<ignore::Walk, SearchError> {
     let mut builder = ignore::WalkBuilder::new(root);
     builder.standard_filters(true);
+    // A dotfile (`.gitattributes`, `.github/`) is workspace content: hiding one
+    // is the caller's choice, through `excludes`.
+    builder.hidden(false);
     // Honor `.gitignore` even outside a git repository (matches editor expectations
     // and keeps non-repo workspaces filtered).
     builder.require_git(false);
@@ -299,16 +317,22 @@ fn build_walk(
                 .add(inc)
                 .map_err(|_| SearchError::InvalidPattern)?;
         }
-        for exc in excludes {
-            // `!glob` excludes in override syntax.
+        // `!` with nothing after it would exclude every path, so a blank glob is
+        // skipped: it names nothing.
+        for exc in excludes.iter().filter(|glob| !glob.trim().is_empty()) {
             overrides
-                .add(&format!("!{exc}"))
+                .add(&exclude_override(exc))
                 .map_err(|_| SearchError::InvalidPattern)?;
         }
         let overrides = overrides.build().map_err(|_| SearchError::InvalidPattern)?;
         builder.overrides(overrides);
     }
     Ok(builder.build())
+}
+
+/// `glob` as an exclusion: `!glob` excludes in override syntax.
+fn exclude_override(glob: &str) -> String {
+    format!("!{glob}")
 }
 
 /// Read a walked entry as UTF-8 text, or `None` if it is not a searchable file

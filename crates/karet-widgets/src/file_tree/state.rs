@@ -640,8 +640,7 @@ impl FileTreeState {
     ///
     /// A directory whose listing the tree already holds keeps showing it and is
     /// reported by [`take_stale`](Self::take_stale), so the embedder reads it
-    /// again: nothing else reports a change inside a hidden or ignored
-    /// directory.
+    /// again: nothing else reports a change inside an ignored directory.
     pub fn expand(&mut self, path: &Path) {
         if self.expanded.insert(path.to_path_buf()) {
             self.needs_rebuild = true;
