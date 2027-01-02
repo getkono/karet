@@ -17,10 +17,9 @@ mod structured;
 #[cfg(test)]
 mod web_tests;
 
-use names::clean_name;
-use names::clean_subroutine_name;
 use names::kind_rank;
 use names::symbol_kind;
+use names::symbol_name;
 
 #[derive(Debug)]
 struct Candidate {
@@ -114,17 +113,20 @@ impl OutlineExtractor {
             let mut name = None;
             let mut kind = SymbolKind::Variable;
             let mut heading_level = None;
-            let mut subroutine_name = false;
+            let mut declared = "";
+            let mut impl_trait = None;
             for capture in matched.captures {
                 let Some(capture_name) = capture_names.get(capture.capture as usize) else {
                     continue;
                 };
                 if *capture_name == "name" {
                     name = Some(capture.span);
+                } else if *capture_name == "impl.trait" {
+                    impl_trait = Some(capture.span);
                 } else if let Some(suffix) = capture_name.strip_prefix("definition.") {
                     definition = Some(capture.span);
                     kind = symbol_kind(suffix);
-                    subroutine_name = suffix == "subroutine";
+                    declared = suffix;
                     heading_level = suffix
                         .strip_prefix("heading.")
                         .and_then(|level| level.parse().ok());
@@ -136,11 +138,7 @@ impl OutlineExtractor {
             let Some(raw_name) = text.get(name_span.start.0..name_span.end.0) else {
                 continue;
             };
-            let name = if subroutine_name {
-                clean_subroutine_name(raw_name)
-            } else {
-                clean_name(raw_name)
-            };
+            let name = symbol_name(declared, raw_name, text, impl_trait);
             if name.is_empty() {
                 continue;
             }

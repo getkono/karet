@@ -8,6 +8,22 @@ mod programming;
 mod structured;
 mod web;
 
+/// What the grammar's own tags query leaves out. A bodiless function is a method in a
+/// trait or an impl and a plain function elsewhere, such as in an `extern` block.
+#[cfg(feature = "lang-rust")]
+const RUST: &str = r#"
+(const_item name: (identifier) @name) @definition.constant
+(static_item name: (identifier) @name) @definition.constant
+(enum_variant name: (identifier) @name) @definition.enum_variant
+(function_signature_item name: (identifier) @name) @definition.function
+(trait_item body: (declaration_list
+  (function_signature_item name: (identifier) @name) @definition.method))
+(impl_item body: (declaration_list
+  (function_signature_item name: (identifier) @name) @definition.method))
+(impl_item !trait type: (_) @name) @definition.impl
+(impl_item trait: (_) @impl.trait type: (_) @name) @definition.impl
+"#;
+
 #[cfg(feature = "lang-bash")]
 const BASH: &str = r#"
 (function_definition name: (word) @name) @definition.function
@@ -161,7 +177,10 @@ const BATCH: &str = r#"
 pub(crate) fn outline_query(_lang: LanguageId) -> Option<Cow<'static, str>> {
     #[cfg(feature = "lang-rust")]
     if _lang == super::RUST {
-        return Some(Cow::Borrowed(tree_sitter_rust::TAGS_QUERY));
+        return Some(Cow::Owned(format!(
+            "{}\n{RUST}",
+            tree_sitter_rust::TAGS_QUERY
+        )));
     }
     #[cfg(feature = "lang-python")]
     if _lang == super::PYTHON {

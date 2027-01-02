@@ -112,6 +112,13 @@ pub fn semantic_query(lang: LanguageId) -> Option<&'static str> {
 /// accompanying `name` capture covers the navigation label. Languages whose
 /// upstream grammar ships a tags query reuse it; data and markup grammars use
 /// small karet-authored equivalents.
+///
+/// Rust `impl` blocks are the exception, because their label is not one span.
+/// For `definition.impl`, `name` covers only the implementing type, and
+/// `impl.trait` covers the implemented trait when there is one. A consumer
+/// builds the label from both: `impl Brew for Cup`, or `impl Cup` when the
+/// match has no `impl.trait`. The `!` of a negative impl (`impl !Send for Cup`)
+/// is in neither capture and has to be read from the definition's own source.
 #[must_use]
 pub fn outline_query(lang: LanguageId) -> Option<Cow<'static, str>> {
     registry::outline_query(lang)
