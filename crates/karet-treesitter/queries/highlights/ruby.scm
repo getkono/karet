@@ -23,13 +23,12 @@
 
 (method_parameters (identifier) @variable.parameter)
 
-; Where a name can only be a method: called, defined, aliased, or ending as no local can.
+; Where a name can only be a method: called, defined or aliased. A bare name ending in `?`
+; or `!` is a call to the grammar too, since no local can be spelled so.
 
 (call receiver: (_) method: (identifier) @function.method.call)
 (call !receiver method: (identifier) @function.method.call
  (#not-match? @function.method.call "^(private|protected|public)$"))
-((identifier) @function.method.call
- (#match? @function.method.call "[?!]$"))
 
 (method name: (identifier) @function.method.call)
 (singleton_method name: (identifier) @function.method.call)
