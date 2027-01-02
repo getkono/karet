@@ -1,8 +1,25 @@
 //! Normalization and neutral kinds for declaration-query captures.
 
+use karet_core::Span;
 use karet_core::SymbolKind;
 
-pub(super) fn clean_name(raw: &str) -> String {
+/// The outline name of a `definition.<declared>` match whose `@name` text is `raw`.
+///
+/// `impl_trait` is the span in `text` of the trait an impl block implements, if any.
+pub(super) fn symbol_name(
+    declared: &str,
+    raw: &str,
+    text: &str,
+    impl_trait: Option<Span>,
+) -> String {
+    match declared {
+        "impl" => impl_name(text, impl_trait, raw),
+        "subroutine" => clean_subroutine_name(raw),
+        _ => clean_name(raw),
+    }
+}
+
+fn clean_name(raw: &str) -> String {
     let trimmed = raw.split_once('{').map_or(raw, |(head, _)| head).trim();
     let unquoted_identifier = trimmed
         .strip_prefix("@\"")
@@ -21,13 +38,34 @@ pub(super) fn clean_name(raw: &str) -> String {
         .to_owned()
 }
 
-pub(super) fn clean_subroutine_name(raw: &str) -> String {
+fn clean_subroutine_name(raw: &str) -> String {
     raw.trim()
         .trim_start_matches(':')
         .split_whitespace()
         .next()
         .unwrap_or_default()
         .to_owned()
+}
+
+/// The label of an impl block: `impl Type`, or `impl Trait for Type`, on one line.
+///
+/// The block's own generic parameters, `unsafe` and `where` clause are left out. The
+/// `!` of a negative impl is kept, since the label would otherwise state the opposite.
+fn impl_name(text: &str, trait_span: Option<Span>, raw_type: &str) -> String {
+    let implemented = trait_span.and_then(|span| {
+        let before = text.get(..span.start.0)?;
+        let negation = if before.trim_end().ends_with('!') {
+            "!"
+        } else {
+            ""
+        };
+        let name = text.get(span.start.0..span.end.0)?;
+        Some(format!("{negation}{name} for "))
+    });
+    format!("impl {}{raw_type}", implemented.unwrap_or_default())
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub(super) fn symbol_kind(name: &str) -> SymbolKind {
@@ -46,7 +84,7 @@ pub(super) fn symbol_kind(name: &str) -> SymbolKind {
         "enum_variant" => SymbolKind::EnumMember,
         "operator" => SymbolKind::Operator,
         "array" => SymbolKind::Array,
-        "object" => SymbolKind::Object,
+        "object" | "impl" => SymbolKind::Object,
         name if name == "heading" || name.starts_with("heading.") => SymbolKind::Namespace,
         _ => SymbolKind::Variable,
     }
@@ -64,6 +102,7 @@ pub(super) fn kind_rank(kind: SymbolKind) -> u8 {
 mod tests {
     use std::path::Path;
 
+    use karet_core::LineCol;
     use karet_core::Symbol;
     use karet_treesitter::ParserPool;
     use karet_treesitter::SyntaxTree;
@@ -109,11 +148,139 @@ mod tests {
             ("m", SymbolKind::Module),
             ("S", SymbolKind::Class),
             ("E", SymbolKind::Class),
+            ("A", SymbolKind::EnumMember),
             ("T", SymbolKind::Interface),
+            ("impl S", SymbolKind::Object),
             ("new", SymbolKind::Method),
             ("f", SymbolKind::Function),
         ]);
         assert_eq!(kinds("lib.rs", source)?, expected);
+        Ok(())
+    }
+
+    /// A symbol as `(name, kind, container)`.
+    #[cfg(feature = "lang-rust")]
+    type Entry = (String, SymbolKind, Option<String>);
+
+    /// Every symbol extracted from Rust `source`, pre-order.
+    #[cfg(feature = "lang-rust")]
+    fn rust_outline(source: &str) -> Result<Vec<Entry>, Box<dyn std::error::Error>> {
+        fn walk(symbols: &[Symbol], output: &mut Vec<Entry>) {
+            for symbol in symbols {
+                output.push((
+                    symbol.name.clone(),
+                    symbol.kind,
+                    symbol.container_name.clone(),
+                ));
+                walk(&symbol.children, output);
+            }
+        }
+        let language = language_id_from_path(Path::new("lib.rs")).ok_or("missing test grammar")?;
+        let tree = SyntaxTree::parse(&mut ParserPool::new(), language, source)?;
+        let mut output = Vec::new();
+        walk(&OutlineExtractor::new().analyze(&tree, source), &mut output);
+        Ok(output)
+    }
+
+    #[cfg(feature = "lang-rust")]
+    #[test]
+    fn rust_outline_nests_every_declaration_in_its_owner() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let source = "\
+const LIMIT: usize = 1;
+static mut COUNT: usize = 0;
+enum Cup { Empty, Sized(u8), Named { ml: u8 }, Last = 4 }
+trait Brew {
+    const HEAT: u8;
+    fn start(&self);
+    fn stop(&self) {}
+}
+extern \"C\" {
+    static ERRNO: i32;
+    fn abort();
+}
+impl Cup {
+    const MAX: u8 = 9;
+    fn fill(&mut self) { const STEP: u8 = 1; }
+}
+impl Brew for Cup {
+    const HEAT: u8 = 90;
+    fn start(&self) {}
+}
+mod shelf {
+    const ROWS: u8 = 2;
+    impl super::Cup { fn stack(&self) {} }
+}
+";
+        let expected: Vec<_> = [
+            ("LIMIT", SymbolKind::Constant, None),
+            ("COUNT", SymbolKind::Constant, None),
+            ("Cup", SymbolKind::Class, None),
+            ("Empty", SymbolKind::EnumMember, Some("Cup")),
+            ("Sized", SymbolKind::EnumMember, Some("Cup")),
+            ("Named", SymbolKind::EnumMember, Some("Cup")),
+            ("Last", SymbolKind::EnumMember, Some("Cup")),
+            ("Brew", SymbolKind::Interface, None),
+            ("HEAT", SymbolKind::Constant, Some("Brew")),
+            ("start", SymbolKind::Method, Some("Brew")),
+            ("stop", SymbolKind::Method, Some("Brew")),
+            ("ERRNO", SymbolKind::Constant, None),
+            ("abort", SymbolKind::Function, None),
+            ("impl Cup", SymbolKind::Object, None),
+            ("MAX", SymbolKind::Constant, Some("impl Cup")),
+            ("fill", SymbolKind::Method, Some("impl Cup")),
+            ("STEP", SymbolKind::Constant, Some("fill")),
+            ("impl Brew for Cup", SymbolKind::Object, None),
+            ("HEAT", SymbolKind::Constant, Some("impl Brew for Cup")),
+            ("start", SymbolKind::Method, Some("impl Brew for Cup")),
+            ("shelf", SymbolKind::Module, None),
+            ("ROWS", SymbolKind::Constant, Some("shelf")),
+            ("impl super::Cup", SymbolKind::Object, Some("shelf")),
+            ("stack", SymbolKind::Method, Some("impl super::Cup")),
+        ]
+        .into_iter()
+        .map(|(name, kind, container)| (name.to_owned(), kind, container.map(str::to_owned)))
+        .collect();
+        assert_eq!(rust_outline(source)?, expected);
+        Ok(())
+    }
+
+    #[cfg(feature = "lang-rust")]
+    #[test]
+    fn rust_impl_labels_keep_the_whole_trait_and_type() -> Result<(), Box<dyn std::error::Error>> {
+        for (source, expected) in [
+            ("impl<T: Clone> Cup<T> where T: Copy {}", "impl Cup<T>"),
+            ("impl<T> Brew for [T] {}", "impl Brew for [T]"),
+            ("impl Cup<{ 1 + 1 }> {}", "impl Cup<{ 1 + 1 }>"),
+            (
+                "impl<'a> fmt::Display for &'a Cup {}",
+                "impl fmt::Display for &'a Cup",
+            ),
+            (
+                "impl From<Thé>\n    for\n    Cup {}",
+                "impl From<Thé> for Cup",
+            ),
+            ("unsafe impl Send for Cup {}", "impl Send for Cup"),
+            ("impl !Send for Cup {}", "impl !Send for Cup"),
+        ] {
+            let expected = vec![(expected.to_owned(), SymbolKind::Object, None)];
+            assert_eq!(rust_outline(source)?, expected, "{source}");
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "lang-rust")]
+    #[test]
+    fn rust_impl_selects_its_type() -> Result<(), Box<dyn std::error::Error>> {
+        let source = "impl Brew for Cup {\n}\n";
+        let language = language_id_from_path(Path::new("lib.rs")).ok_or("missing test grammar")?;
+        let tree = SyntaxTree::parse(&mut ParserPool::new(), language, source)?;
+        let symbols = OutlineExtractor::new().analyze(&tree, source);
+        let block = symbols.first().ok_or("impl block")?;
+        assert_eq!(block.range.start, LineCol::new(0, 0));
+        assert_eq!(block.range.end, LineCol::new(1, 1));
+        assert_eq!(block.selection_range.start, LineCol::new(0, 14));
+        assert_eq!(block.selection_range.end, LineCol::new(0, 17));
         Ok(())
     }
 
@@ -154,6 +321,7 @@ mod tests {
             ("operator", SymbolKind::Operator),
             ("array", SymbolKind::Array),
             ("object", SymbolKind::Object),
+            ("impl", SymbolKind::Object),
             ("heading", SymbolKind::Namespace),
             ("heading.2", SymbolKind::Namespace),
             ("headings", SymbolKind::Variable),
