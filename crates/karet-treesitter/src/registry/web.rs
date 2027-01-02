@@ -1,5 +1,8 @@
 //! Web and template grammar entries.
 
+#[cfg(feature = "lang-typescript")]
+use std::sync::LazyLock;
+
 #[cfg(any(feature = "lang-sass", feature = "lang-mdx"))]
 use tree_sitter_language::LanguageFn;
 
@@ -45,6 +48,48 @@ pub(super) const JS_GRAPHQL_MARKER_INJECTION: &str = r#"
  (#set! injection.combined)
  (#set! injection.include-children))
 "#;
+
+/// What TypeScript adds to JavaScript that neither upstream highlights query captures.
+#[cfg(feature = "lang-typescript")]
+const TS_HIGHLIGHTS_EXTRA: &str = r#"
+["accessor" "assert" "asserts" "global" "infer" "is" "module" "require"] @keyword
+(type_parameters ["<" ">"] @punctuation.bracket)
+(function_signature name: (identifier) @function)
+(method_signature name: (property_identifier) @function.method)
+(abstract_method_signature name: (property_identifier) @function.method)
+"#;
+
+/// The TypeScript highlights query: karet's tie order, upstream's, karet's additions,
+/// then JavaScript's.
+///
+/// tree-sitter-typescript extends the JavaScript grammar, and its query holds only what
+/// TypeScript adds: run alone it leaves comments, strings, numbers, function names and
+/// most keywords uncoloured. `ecmascript.scm` goes first because it settles which reading
+/// of an identifier wins a tie.
+#[cfg(feature = "lang-typescript")]
+pub(super) static TS_HIGHLIGHTS: LazyLock<String> = LazyLock::new(|| {
+    [
+        include_str!("../../queries/highlights/ecmascript.scm"),
+        tree_sitter_typescript::HIGHLIGHTS_QUERY,
+        TS_HIGHLIGHTS_EXTRA,
+        tree_sitter_javascript::HIGHLIGHT_QUERY,
+    ]
+    .concat()
+});
+
+/// [`TS_HIGHLIGHTS`] with the JSX query, which names nodes only the TSX grammar has. It
+/// goes above JavaScript's so that `@tag` and `@attribute` win over its catch-alls.
+#[cfg(feature = "lang-typescript")]
+pub(super) static TSX_HIGHLIGHTS: LazyLock<String> = LazyLock::new(|| {
+    [
+        include_str!("../../queries/highlights/ecmascript.scm"),
+        tree_sitter_typescript::HIGHLIGHTS_QUERY,
+        TS_HIGHLIGHTS_EXTRA,
+        tree_sitter_javascript::JSX_HIGHLIGHT_QUERY,
+        tree_sitter_javascript::HIGHLIGHT_QUERY,
+    ]
+    .concat()
+});
 
 /// Injections for TypeScript/TSX, whose grammars ship no query of their own:
 /// the tag-inferred template-literal pattern mirrored from

@@ -371,6 +371,9 @@ fn emit(out: &mut Vec<HighlightSpan>, start: usize, end: usize, token: TokenId) 
 }
 
 #[cfg(test)]
+mod web_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -771,6 +774,8 @@ mod tests {
                 3,
             ),
             ("cpp", CPP, 3),
+            ("typescript", web_tests::TS, 3),
+            ("tsx", web_tests::TSX, 3),
             (
                 "yaml",
                 "a: 1\nb:\n  - x\n  - y\nc: |\n  block\n  text\nd: \"q\"\n",
@@ -794,7 +799,7 @@ mod tests {
     }
 
     /// The token painted over `needle`'s first byte in `text`.
-    fn token_of(highlights: &Highlights, text: &str, needle: &str) -> Option<TokenId> {
+    pub(super) fn token_of(highlights: &Highlights, text: &str, needle: &str) -> Option<TokenId> {
         let at = text.find(needle)?;
         highlights
             .spans_in(span(at, at + 1))

@@ -18,7 +18,10 @@ default = []
 lang-rust       = ["dep:tree-sitter-rust"]
 lang-python     = ["dep:tree-sitter-python"]
 lang-javascript = ["dep:tree-sitter-javascript"]
-lang-typescript = ["dep:tree-sitter-typescript"]
+# TypeScript's highlights query builds on JavaScript's, so it needs that grammar crate
+# too; the JavaScript language itself stays out of the registry unless
+# `lang-javascript` is on.
+lang-typescript = ["dep:tree-sitter-typescript", "dep:tree-sitter-javascript"]
 lang-json       = ["dep:tree-sitter-json"]
 lang-go         = ["dep:tree-sitter-go"]
 lang-c          = ["dep:tree-sitter-c"]
