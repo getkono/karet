@@ -16,7 +16,8 @@ impl Session {
         let _ = self.fs_worker.send(job);
     }
 
-    /// List the primary root's files for quick-open; a rootless session has
+    /// List the primary root's files for quick-open, without what
+    /// `search.exclude` hides; a rootless session has
     /// none, and says so at once.
     pub(super) fn list_files(&self, id: RequestId, limit: usize) {
         let Some(root) = self.config.roots.first().cloned() else {
@@ -29,7 +30,42 @@ impl Session {
             );
             return;
         };
-        self.submit_fs(FsJob::ListFiles { id, root, limit });
+        self.submit_fs(FsJob::ListFiles {
+            id,
+            root,
+            excludes: self.config.settings().search.exclude.clone(),
+            limit,
+        });
+    }
+
+    /// List one directory's children for the explorer, without what
+    /// `files.exclude` hides.
+    ///
+    /// The globs are relative to the workspace root holding `path`; a directory
+    /// outside every root is its own.
+    pub(super) fn read_directory(
+        &self,
+        id: RequestId,
+        path: PathBuf,
+        show_hidden: bool,
+        respect_gitignore: bool,
+    ) {
+        let root = self
+            .config
+            .roots
+            .iter()
+            .filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+            .unwrap_or(&path)
+            .clone();
+        self.submit_fs(FsJob::ReadDirectory {
+            id,
+            root,
+            path,
+            excludes: self.config.settings().files.exclude.clone(),
+            show_hidden,
+            respect_gitignore,
+        });
     }
 
     /// Record what `view` is displaying of `doc`.

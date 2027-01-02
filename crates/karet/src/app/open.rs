@@ -774,9 +774,9 @@ impl App {
         );
         let wanted = self.explorer.take_missing();
         // A listed directory just expanded is read again too: the tree serves
-        // listings it holds, and nothing reports a change inside a hidden or
-        // ignored directory (`target/`, `node_modules/`), so looking at one is
-        // the moment to bring it up to date. Its rows stay until the answer.
+        // listings it holds, and nothing reports a change inside an ignored
+        // directory (`target/`, `node_modules/`), so looking at one is the
+        // moment to bring it up to date. Its rows stay until the answer.
         let stale = self.explorer.take_stale();
         for path in stale {
             if self.pending_listings.values().any(|open| *open == path) {

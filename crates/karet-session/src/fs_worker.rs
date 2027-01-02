@@ -83,6 +83,8 @@ pub(crate) enum FsJob {
         id: RequestId,
         /// The workspace root to walk.
         root: PathBuf,
+        /// The `search.exclude` globs to leave out.
+        excludes: Vec<String>,
         /// Stop after this many paths.
         limit: usize,
     },
@@ -90,8 +92,12 @@ pub(crate) enum FsJob {
     ReadDirectory {
         /// Correlates the answering event.
         id: RequestId,
+        /// The workspace root `excludes` are relative to.
+        root: PathBuf,
         /// The directory to list.
         path: PathBuf,
+        /// The `files.exclude` globs to leave out.
+        excludes: Vec<String>,
         /// Include dotfiles.
         show_hidden: bool,
         /// Flag gitignored entries rather than listing them plainly.
@@ -157,17 +163,25 @@ fn answer(job: FsJob) -> (RequestId, Event) {
             let result = read_preview_image(&roots, &path, offset, len);
             (id, Event::FileBytes { path, result })
         },
-        FsJob::ListFiles { id, root, limit } => {
-            let (files, truncated) = listing::workspace_files(&root, limit);
+        FsJob::ListFiles {
+            id,
+            root,
+            excludes,
+            limit,
+        } => {
+            let (files, truncated) = listing::workspace_files(&root, &excludes, limit);
             (id, Event::FilesListed { files, truncated })
         },
         FsJob::ReadDirectory {
             id,
+            root,
             path,
+            excludes,
             show_hidden,
             respect_gitignore,
         } => {
-            let result = listing::directory(&path, show_hidden, respect_gitignore);
+            let excludes = listing::exclude_globs(&root, &excludes);
+            let result = listing::directory(&path, &excludes, show_hidden, respect_gitignore);
             (id, Event::DirectoryListed { path, result })
         },
         FsJob::Mutate { id, mutation } => {

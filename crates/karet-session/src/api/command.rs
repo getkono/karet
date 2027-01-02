@@ -1152,14 +1152,16 @@ pub enum WorkspaceCommand {
     /// List the workspace's files for quick-open, answered by
     /// [`Event::FilesListed`].
     ///
-    /// Uses the same gitignore-aware walk the workspace search does, so what
-    /// quick-open offers and what a search covers cannot drift.
+    /// Uses the same gitignore-aware walk the workspace search does, dotfiles and
+    /// the configured `search.exclude` included, so what quick-open offers
+    /// and what a search covers cannot drift.
     ListFiles {
         /// Stop after this many paths and report the listing as truncated.
         limit: usize,
     },
     /// List one directory's immediate children, answered by
-    /// [`Event::DirectoryListed`].
+    /// [`Event::DirectoryListed`]. Entries the configured `files.exclude` globs
+    /// match are left out.
     ReadDirectory {
         /// The directory to list.
         path: PathBuf,

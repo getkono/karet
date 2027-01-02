@@ -354,13 +354,15 @@ fn error_displays() {
 }
 
 #[test]
-fn enumerate_dirs_skips_ignored_hidden_and_gitignored() -> Result<(), Box<dyn std::error::Error>> {
+fn enumerate_dirs_skips_ignored_and_gitignored_but_not_dot_dirs()
+-> Result<(), Box<dyn std::error::Error>> {
     let root = TempDir::new()?;
     let root = root.path();
     fs::create_dir_all(root.join("src"))?;
     fs::create_dir_all(root.join("node_modules/x"))?;
     fs::create_dir_all(root.join("target/debug"))?;
-    fs::create_dir_all(root.join(".hidden"))?;
+    fs::create_dir_all(root.join(".github/workflows"))?;
+    fs::create_dir_all(root.join(".git/objects"))?;
     fs::create_dir_all(root.join("build"))?;
     fs::write(root.join(".gitignore"), "build/\n")?;
 
@@ -373,7 +375,8 @@ fn enumerate_dirs_skips_ignored_hidden_and_gitignored() -> Result<(), Box<dyn st
             .any(|d| d.starts_with(root.join("node_modules")))
     );
     assert!(!dirs.iter().any(|d| d.starts_with(root.join("target"))));
-    assert!(!dirs.contains(&root.join(".hidden")));
+    assert!(dirs.contains(&root.join(".github/workflows")));
+    assert!(!dirs.iter().any(|d| d.starts_with(root.join(".git"))));
     assert!(!dirs.contains(&root.join("build")));
     Ok(())
 }

@@ -383,6 +383,7 @@ impl App {
         if settings.lsp != self.settings.lsp {
             self.forget_on_type_triggers();
         }
+        self.file_index.set_excludes(&settings.search.exclude);
         self.settings = settings;
         #[cfg(feature = "terminal")]
         self.forget_removed_tasks();

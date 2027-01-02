@@ -628,12 +628,7 @@ impl Session {
                 path,
                 show_hidden,
                 respect_gitignore,
-            } => self.submit_fs(FsJob::ReadDirectory {
-                id,
-                path,
-                show_hidden,
-                respect_gitignore,
-            }),
+            } => self.read_directory(id, path, show_hidden, respect_gitignore),
             WorkspaceCommand::MutatePath { mutation } => {
                 self.submit_fs(FsJob::Mutate { id, mutation });
             },

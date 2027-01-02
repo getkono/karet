@@ -643,8 +643,9 @@ mod tests {
 
         assert!(scanned.hits.is_empty(), "{:?}", scanned.hits);
         assert_eq!(
-            scanned.files_scanned, 1,
-            "the file was visited and then skipped, not filtered out of the walk"
+            scanned.files_scanned, 2,
+            "the file was visited (with the `.editorconfig`) and then skipped, not \
+             filtered out of the walk"
         );
         Ok(())
     }
