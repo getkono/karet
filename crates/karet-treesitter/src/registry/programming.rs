@@ -40,7 +40,8 @@ const OCAML_INTERFACE_HIGHLIGHTS: &str = r#"
 [(string) (quoted_string)] @string
 (character) @string.special
 [(value_name) (method_name)] @function
-[(type_constructor) (module_name) (module_type_name) (class_name)] @type
+[(type_constructor) (class_name)] @type
+[(module_name) (module_type_name)] @module
 "#;
 
 /// The Elixir highlights query: karet's tie order, then upstream's.

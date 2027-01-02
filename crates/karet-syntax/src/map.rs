@@ -32,6 +32,8 @@ fn alias(name: &str) -> Option<StandardToken> {
         "constructor" => StandardToken::Type,
         "field" | "variable.member" => StandardToken::Property,
         "comment.doc" => StandardToken::CommentDoc,
+        // Only the bare name: PHP's `@module.builtin` marks the keyword `namespace`.
+        "module" => StandardToken::Namespace,
         // tree-sitter-md (block + inline grammars) predates the `markup.*` convention
         // and spells its captures `text.*`. Route them onto the markup vocabulary so
         // markdown gets native colors instead of borrowing Keyword/String/Constant.
@@ -81,6 +83,8 @@ mod tests {
         );
         assert_eq!(map_capture("constructor"), Some(TokenId::TYPE));
         assert_eq!(map_capture("field"), Some(StandardToken::Property.id()));
+        assert_eq!(map_capture("module"), Some(StandardToken::Namespace.id()));
+        assert_eq!(map_capture("module.builtin"), None);
     }
 
     #[test]

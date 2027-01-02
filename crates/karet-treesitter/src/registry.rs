@@ -136,6 +136,16 @@ static C_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     .concat()
 });
 
+/// The C# highlights query: karet's additions, then upstream's.
+#[cfg(feature = "lang-csharp")]
+static CSHARP_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        include_str!("../queries/highlights/csharp.scm"),
+        tree_sitter_c_sharp::HIGHLIGHTS_QUERY,
+    ]
+    .concat()
+});
+
 /// The Python highlights query: karet's tie order, then upstream's.
 #[cfg(feature = "lang-python")]
 static PYTHON_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -369,7 +379,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["cs"],
             names: &["csharp", "c_sharp", "c#", "cs"],
             language: || tree_sitter_c_sharp::LANGUAGE.into(),
-            highlights: tree_sitter_c_sharp::HIGHLIGHTS_QUERY,
+            highlights: CSHARP_HIGHLIGHTS.as_str(),
             // tree-sitter-c-sharp declares `INJECTIONS_QUERY` behind a build-script cfg
             // but ships no `queries/injections.scm`, so the constant is gated out.
             injections: None,

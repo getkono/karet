@@ -252,6 +252,115 @@ fn elixir_keywords_are_highlighted_by_role() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn module_names_are_namespaces() -> TestResult {
+    let elixir = "defmodule Shop.Cart do\n  alias Shop.Item, as: I\n  def run(list) do\n    \
+                  Enum.map(list, f)\n    :lists.sort(list)\n    %Item{size: :small}\n  end\nend\n";
+    let expected = [
+        ("Shop.Cart", T::Namespace),
+        ("Shop.Item", T::Namespace),
+        ("I\n", T::Namespace),
+        ("Enum", T::Namespace),
+        ("map", T::Function),
+        ("list,", T::Variable),
+        ("Item{", T::Namespace),
+        // An atom keeps its own colour, whether or not it names a module.
+        (":lists", T::String),
+        (":small", T::String),
+    ];
+    assert_eq!(mismatches("main.ex", elixir, &expected)?, []);
+
+    let ocaml = "module Cart = struct end\nlet run x = List.length (Some x)\n";
+    let expected = [
+        ("Cart", T::Namespace),
+        ("List", T::Namespace),
+        ("length", T::Function),
+        ("Some", T::Type),
+    ];
+    assert_eq!(mismatches("cart.ml", ocaml, &expected)?, []);
+
+    let interface = "module type Shop = sig end\nmodule Cart : Shop\nval all : int List.t\n";
+    let expected = [
+        ("Shop =", T::Namespace),
+        ("Cart", T::Namespace),
+        ("Shop\n", T::Namespace),
+        ("all", T::Function),
+        ("int", T::Type),
+        ("List", T::Namespace),
+        ("t\n", T::Type),
+    ];
+    assert_eq!(mismatches("cart.mli", interface, &expected)?, []);
+
+    let haskell = "module Shop where\nimport Data.Map (Map)\n";
+    let expected = [
+        ("Shop", T::Namespace),
+        ("Data", T::Namespace),
+        ("Map)", T::Type),
+    ];
+    assert_eq!(mismatches("Shop.hs", haskell, &expected)?, []);
+
+    let csharp = "namespace Shop { class Cart {} }\n";
+    let expected = [("Shop", T::Namespace), ("Cart", T::Type)];
+    assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
+
+    let csharp = "namespace One.Two.Three.Four.Five { class Cart { int size = other.Count; } }\n";
+    let expected = [
+        ("One", T::Namespace),
+        ("Two", T::Namespace),
+        ("Three", T::Namespace),
+        ("Four", T::Namespace),
+        ("Five", T::Namespace),
+        ("Cart", T::Type),
+        // A dotted name elsewhere is not a namespace.
+        ("other", T::Variable),
+        ("Count", T::Variable),
+    ];
+    assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
+
+    // The file-scoped form names the rest of the file's namespace.
+    let csharp = "namespace Shop;\nclass Cart {}\n";
+    let expected = [("Shop", T::Namespace), ("Cart", T::Type)];
+    assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
+
+    let csharp = "namespace One.Two.Three.Four.Five;\nclass Cart {}\n";
+    let expected = [
+        ("One", T::Namespace),
+        ("Two", T::Namespace),
+        ("Three", T::Namespace),
+        ("Four", T::Namespace),
+        ("Five", T::Namespace),
+        ("Cart", T::Type),
+    ];
+    assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
+
+    let php = "<?php\nnamespace Shop;\nuse Lib\\Item;\nnamespace\\run();\n";
+    let expected = [
+        ("Shop", T::Namespace),
+        ("Lib", T::Namespace),
+        ("Item", T::Type),
+        ("namespace\\", T::Keyword),
+    ];
+    assert_eq!(mismatches("cart.php", php, &expected)?, []);
+
+    let zig = "const std = @import(\"std\");\nconst size = @sizeOf(u8);\n";
+    let expected = [("std", T::Namespace), ("size", T::Variable)];
+    assert_eq!(mismatches("main.zig", zig, &expected)?, []);
+
+    // CMake's `ENV` and `CACHE` say which set of variables a reference reads.
+    let cmake = "message($ENV{HOME} $CACHE{SIZE})\n";
+    let expected = [
+        ("ENV", T::Namespace),
+        ("HOME", T::Variable),
+        ("CACHE", T::Namespace),
+    ];
+    assert_eq!(mismatches("CMakeLists.txt", cmake, &expected)?, []);
+
+    let vim = "augroup shop\naugroup END\nlet g:size = 1\n";
+    let expected = [("shop", T::Namespace), ("g:", T::Namespace)];
+    assert_eq!(mismatches("shop.vim", vim, &expected)?, []);
+    Ok(())
+}
+
 /// Grammars whose narrowest reading is not simply the one that is not `@variable`.
 #[test]
 fn a_catch_all_yields_only_to_a_narrower_pattern() -> TestResult {
