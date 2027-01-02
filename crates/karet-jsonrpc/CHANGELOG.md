@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/getkono/karet/compare/karet-jsonrpc-v0.8.0...karet-jsonrpc-v0.9.0) - 2027-01-02
+
+### Other
+
+- float the Rust toolchains and check the MSRV on every pull request ([#840](https://github.com/getkono/karet/pull/840))
+
 ## [0.8.0](https://github.com/getkono/karet/compare/karet-jsonrpc-v0.7.1...karet-jsonrpc-v0.8.0) - 2026-11-14
 
 ### Fixed
