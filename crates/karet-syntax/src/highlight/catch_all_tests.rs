@@ -175,6 +175,59 @@ fn ruby_constants_are_highlighted_by_role() -> TestResult {
     Ok(())
 }
 
+pub(super) const RUBY: &str = "require 'set'\ndef total(name, *rest, size: 1, &blk)\n  local = \
+                               name\n  local.each { |item| puts item }\n  Cart.fetch(local)\n  \
+                               blk\n  ready?\n  save!\nend\ndef self.build(other)\nend\ndef \
+                               label=(text)\nend\nalias fresh stale\nundef \
+                               gone\nprivate\nprotected def hidden\nend\npublic \
+                               :shown\nacl.private\nacl.public 1\ndef \
+                               allow(private)\nend\ndef protected\nend\nacl&.owner = __FILE__\n";
+
+#[test]
+fn ruby_names_are_highlighted_by_role() -> TestResult {
+    let expected = [
+        ("require", T::Method),
+        ("total", T::Method),
+        ("name,", T::Parameter),
+        ("rest", T::Parameter),
+        ("size", T::Parameter),
+        ("blk)", T::Parameter),
+        ("local =", T::Variable),
+        // A parameter is one only where it is declared.
+        ("name\n", T::Variable),
+        ("local.", T::Variable),
+        ("each", T::Method),
+        ("item|", T::Parameter),
+        ("puts", T::Method),
+        ("item }", T::Variable),
+        ("fetch", T::Method),
+        ("local)", T::Variable),
+        ("blk\n", T::Variable),
+        // No local can end in `?` or `!`, so these are calls.
+        ("ready?", T::Method),
+        ("save!", T::Method),
+        ("build", T::Method),
+        ("other", T::Parameter),
+        ("label", T::Method),
+        ("fresh", T::Method),
+        ("stale", T::Method),
+        ("gone", T::Method),
+        ("private\nprotected", T::Keyword),
+        ("protected def", T::Keyword),
+        ("hidden", T::Method),
+        ("public :", T::Keyword),
+        // Called on a receiver, declared or defined, the same words are ordinary names.
+        ("private\nacl", T::Method),
+        ("public 1", T::Method),
+        ("private)", T::Parameter),
+        ("protected\nend", T::Method),
+        ("owner", T::Method),
+        ("__FILE__", T::Constant),
+    ];
+    assert_eq!(mismatches("main.rb", RUBY, &expected)?, []);
+    Ok(())
+}
+
 #[test]
 fn elixir_keywords_are_highlighted_by_role() -> TestResult {
     let text = "defmodule Shop do\n  @spec total(integer) :: integer\n  @for 3\n  def total(count), do: \

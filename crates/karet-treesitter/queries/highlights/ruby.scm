@@ -12,3 +12,35 @@
 ((constant) @constant
  (#match? @constant "^[A-Z\\d_]+$"))
 
+; Upstream reads every identifier as a method unless it is a local, by `#is-not? local`,
+; which karet does not evaluate. A bare name is read as a variable instead: a local and a
+; call without receiver or arguments are the same node, and telling them apart takes the
+; assignments elsewhere in the method, which re-highlighting only the edited lines cannot
+; see.
+;
+; The names below are ranked by their dots, then by their order here. A parameter is named
+; first, so upstream's own parameter patterns win over the bare name too.
+
+(method_parameters (identifier) @variable.parameter)
+
+; Where a name can only be a method: called, defined or aliased. A bare name ending in `?`
+; or `!` is a call to the grammar too, since no local can be spelled so.
+
+(call receiver: (_) method: (identifier) @function.method.call)
+(call !receiver method: (identifier) @function.method.call
+ (#not-match? @function.method.call "^(private|protected|public)$"))
+
+(method name: (identifier) @function.method.call)
+(singleton_method name: (identifier) @function.method.call)
+(setter (identifier) @function.method.call)
+(alias (identifier) @function.method.call)
+(undef (identifier) @function.method.call)
+
+((identifier) @keyword.modifier
+ (#match? @keyword.modifier "^(private|protected|public)$"))
+
+((identifier) @constant.builtin
+ (#match? @constant.builtin "^__(FILE|LINE|ENCODING)__$"))
+
+(identifier) @variable.local
+
