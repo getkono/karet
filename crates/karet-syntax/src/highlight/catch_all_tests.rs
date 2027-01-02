@@ -175,13 +175,16 @@ fn ruby_constants_are_highlighted_by_role() -> TestResult {
     Ok(())
 }
 
+pub(super) const RUBY: &str = "require 'set'\ndef total(name, *rest, size: 1, &blk)\n  local = \
+                               name\n  local.each { |item| puts item }\n  Cart.fetch(local)\n  \
+                               blk\n  ready?\n  save!\nend\ndef self.build(other)\nend\ndef \
+                               label=(text)\nend\nalias fresh stale\nundef \
+                               gone\nprivate\nprotected def hidden\nend\npublic \
+                               :shown\nacl.private\nacl.public 1\ndef \
+                               allow(private)\nend\ndef protected\nend\nacl&.owner = __FILE__\n";
+
 #[test]
 fn ruby_names_are_highlighted_by_role() -> TestResult {
-    let text = "require 'set'\ndef total(name, *rest, size: 1, &blk)\n  local = name\n  \
-                local.each { |item| puts item }\n  Cart.fetch(local)\n  blk\n  ready?\nend\ndef \
-                self.build(other)\nend\ndef label=(text)\nend\nalias fresh stale\nundef \
-                gone\nprivate\nprotected def hidden\nend\npublic :shown\nacl.private\nacl.public \
-                1\ndef allow(private)\nend\ndef protected\nend\nacl&.owner = __FILE__\n";
     let expected = [
         ("require", T::Method),
         ("total", T::Method),
@@ -200,8 +203,9 @@ fn ruby_names_are_highlighted_by_role() -> TestResult {
         ("fetch", T::Method),
         ("local)", T::Variable),
         ("blk\n", T::Variable),
-        // No local can end in `?`, so this is a call.
+        // No local can end in `?` or `!`, so these are calls.
         ("ready?", T::Method),
+        ("save!", T::Method),
         ("build", T::Method),
         ("other", T::Parameter),
         ("label", T::Method),
@@ -220,7 +224,7 @@ fn ruby_names_are_highlighted_by_role() -> TestResult {
         ("owner", T::Method),
         ("__FILE__", T::Constant),
     ];
-    assert_eq!(mismatches("main.rb", text, &expected)?, []);
+    assert_eq!(mismatches("main.rb", RUBY, &expected)?, []);
     Ok(())
 }
 
