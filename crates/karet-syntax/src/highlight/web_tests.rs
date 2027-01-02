@@ -36,6 +36,9 @@ export function Panel(props: Props) {
   const [open, setOpen] = useState<boolean>(false);
   return <section className="wide" hidden={open}><Row count={LIMIT} /></section>;
 }
+const { data, Gauge, RATE } = query;
+send({ error, Dial, SPAN });
+outer: for (;;) { break outer; }
 "#;
 
 /// Highlight `text` as the file `path` and list every needle whose token is not the
@@ -149,6 +152,15 @@ fn a_tsx_file_is_highlighted_by_role() -> Result<(), Box<dyn std::error::Error>>
         ("LIMIT}", T::Constant),
         ("/>", T::Punctuation),
         ("section>;", T::Tag),
+        // The TSX query is assembled separately, so it needs its own shorthand and labels.
+        ("data,", T::Variable),
+        ("Gauge", T::Type),
+        ("RATE", T::Constant),
+        ("error,", T::Variable),
+        ("Dial", T::Type),
+        ("SPAN", T::Constant),
+        ("outer:", T::Label),
+        ("outer;", T::Label),
     ];
     assert_eq!(mismatches("panel.tsx", TSX, &expected)?, []);
     Ok(())
