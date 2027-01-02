@@ -122,12 +122,36 @@ const ASCIIDOC_HIGHLIGHTS: &str = r#"
 [(listing_block) (literal_block) (ident_block)] @markup.raw.block
 "#;
 
+/// The C highlights query: karet's tie order, then upstream's.
+///
+/// Upstream reads any all-capitals name as a constant, and names that capture first, so a
+/// called macro (`MAX(a, b)`) would be a constant. A function's position says more than
+/// how its name is spelled.
+#[cfg(feature = "lang-c")]
+static C_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        "(call_expression function: (identifier) @function)\n",
+        tree_sitter_c::HIGHLIGHT_QUERY,
+    ]
+    .concat()
+});
+
+/// The Python highlights query: karet's tie order, then upstream's.
+#[cfg(feature = "lang-python")]
+static PYTHON_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        include_str!("../queries/highlights/python.scm"),
+        tree_sitter_python::HIGHLIGHTS_QUERY,
+    ]
+    .concat()
+});
+
 /// The C++ highlights query: upstream's, karet's additions, then C's.
 ///
 /// tree-sitter-cpp extends the C grammar, and its query holds only what C++ adds: run
 /// alone it leaves comments, strings, numbers, types and most keywords uncoloured. The
-/// C query goes last because its catch-all `(identifier) @variable` would otherwise
-/// win the tie over every narrower reading of an identifier.
+/// C query goes last because it names `@constant` before `@function`, and a called
+/// macro must read as a function.
 #[cfg(feature = "lang-cpp")]
 static CPP_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     [
@@ -193,7 +217,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["py", "pyi"],
             names: &["python", "py"],
             language: || tree_sitter_python::LANGUAGE.into(),
-            highlights: tree_sitter_python::HIGHLIGHTS_QUERY,
+            highlights: PYTHON_HIGHLIGHTS.as_str(),
             injections: None,
             injections_extra: None,
             semantic: Some(semantic::PYTHON),
@@ -207,7 +231,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["js", "mjs", "cjs", "jsx"],
             names: &["javascript", "js", "jsx", "mjs", "cjs"],
             language: || tree_sitter_javascript::LANGUAGE.into(),
-            highlights: tree_sitter_javascript::HIGHLIGHT_QUERY, // singular
+            highlights: web::JS_HIGHLIGHTS.as_str(),
             injections: Some(tree_sitter_javascript::INJECTIONS_QUERY),
             injections_extra: Some(web::JS_GRAPHQL_MARKER_INJECTION),
             semantic: Some(semantic::JAVASCRIPT),
@@ -277,7 +301,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["c", "h"],
             names: &["c"],
             language: || tree_sitter_c::LANGUAGE.into(),
-            highlights: tree_sitter_c::HIGHLIGHT_QUERY, // singular
+            highlights: C_HIGHLIGHTS.as_str(),
             injections: None,
             injections_extra: None,
             semantic: Some(semantic::C),

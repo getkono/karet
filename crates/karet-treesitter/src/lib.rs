@@ -519,6 +519,7 @@ impl SyntaxTree {
             if let Some(cap) = m.captures.get(*idx) {
                 out.push(RawCapture {
                     capture: cap.index,
+                    pattern: m.pattern_index,
                     span: Span {
                         start: BytePos(cap.node.start_byte()),
                         end: BytePos(cap.node.end_byte()),
@@ -548,6 +549,7 @@ impl SyntaxTree {
                     .iter()
                     .map(|cap| RawCapture {
                         capture: cap.index,
+                        pattern: m.pattern_index,
                         span: Span {
                             start: BytePos(cap.node.start_byte()),
                             end: BytePos(cap.node.end_byte()),
@@ -628,6 +630,8 @@ pub struct MultilineSpan {
 pub struct RawCapture {
     /// The query capture index (into [`Query::capture_names`]).
     pub capture: u32,
+    /// The index of the pattern that made the capture, as in [`QueryMatch::pattern`].
+    pub pattern: usize,
     /// The byte span the capture covers.
     pub span: Span,
 }
@@ -644,6 +648,8 @@ pub struct QueryMatch {
 /// A compiled tree-sitter query (highlights, folds, locals, …).
 pub struct Query {
     pub(crate) inner: tree_sitter::Query,
+    /// Per pattern, whether it is a catch-all; see [`Query::is_catch_all`].
+    catch_all: Vec<bool>,
 }
 
 impl Query {
@@ -657,7 +663,29 @@ impl Query {
         let language = (info.language)();
         let inner = tree_sitter::Query::new(&language, source)
             .map_err(|e| TsError::InvalidQuery(e.to_string()))?;
-        Ok(Self { inner })
+        let catch_all = (0..inner.pattern_count())
+            .map(|pattern| {
+                let range =
+                    inner.start_byte_for_pattern(pattern)..inner.end_byte_for_pattern(pattern);
+                !inner.general_predicates(pattern).is_empty()
+                    || source.get(range).is_some_and(names_only_node_kinds)
+            })
+            .collect();
+        Ok(Self { inner, catch_all })
+    }
+
+    /// Whether `pattern` matches every node of some kind, whatever surrounds the node or
+    /// its text says: `(identifier) @variable` is a catch-all, and a pattern naming a
+    /// parent, a field, a child, a predicate or a literal token is not.
+    ///
+    /// A predicate tree-sitter does not evaluate (`#lua-match?`) leaves its pattern
+    /// matching more than its author meant, so such a pattern counts as a catch-all too.
+    ///
+    /// `pattern` indexes the query's patterns, as [`RawCapture::pattern`] does. An index
+    /// past the last pattern is not a catch-all.
+    #[must_use]
+    pub fn is_catch_all(&self, pattern: usize) -> bool {
+        self.catch_all.get(pattern).copied().unwrap_or_default()
     }
 
     /// The capture names, indexed by [`RawCapture::capture`].
@@ -665,6 +693,28 @@ impl Query {
     pub fn capture_names(&self) -> &[&str] {
         self.inner.capture_names()
     }
+}
+
+/// Whether the query text `pattern` constrains nothing but node kinds: one
+/// `(kind) @capture`, or a `[...]` list of them.
+fn names_only_node_kinds(pattern: &str) -> bool {
+    let mut in_node = false;
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ';' => {
+                chars.by_ref().find(|c| *c == '\n');
+            },
+            '"' => return false,
+            '(' if !in_node => in_node = true,
+            ')' => in_node = false,
+            _ if in_node && !(c.is_alphanumeric() || matches!(c, '_' | '/' | '.' | '-')) => {
+                return false;
+            },
+            _ => {},
+        }
+    }
+    true
 }
 
 /// Convert a neutral `(row, byte-column)` point to a tree-sitter `Point`.
