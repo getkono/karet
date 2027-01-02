@@ -17,4 +17,8 @@ the application supplies. Nor does it depend on the syntax engine: highlights, f
 depending on the widget never builds tree-sitter. A `read_only` mode (plus `EditorState::center_on` and
 scroll-only paging) turns it into a pager — see `examples/read_only.rs`.
 
+`TableView` is a second, read-only widget: it paints tab-separated values, parsed by
+`TableData::from_tsv`, as aligned columns under a header row that stays in place while
+the rows scroll.
+
 Part of the karet workspace; released in lockstep with the other `karet-*` crates.
