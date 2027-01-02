@@ -122,6 +122,22 @@ const ASCIIDOC_HIGHLIGHTS: &str = r#"
 [(listing_block) (literal_block) (ident_block)] @markup.raw.block
 "#;
 
+/// The C++ highlights query: upstream's, karet's additions, then C's.
+///
+/// tree-sitter-cpp extends the C grammar, and its query holds only what C++ adds: run
+/// alone it leaves comments, strings, numbers, types and most keywords uncoloured. The
+/// C query goes last because its catch-all `(identifier) @variable` would otherwise
+/// win the tie over every narrower reading of an identifier.
+#[cfg(feature = "lang-cpp")]
+static CPP_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        tree_sitter_cpp::HIGHLIGHT_QUERY,
+        include_str!("../queries/highlights/cpp.scm"),
+        tree_sitter_c::HIGHLIGHT_QUERY,
+    ]
+    .concat()
+});
+
 /// karet's own addition to Rust's injections query: a doc comment is markdown.
 ///
 /// tree-sitter-rust ships injections only for macro token trees, so `///` and `//!`
@@ -275,7 +291,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["cc", "cpp", "cxx", "hpp", "hh", "hxx"],
             names: &["cpp", "c++", "cxx", "cc"],
             language: || tree_sitter_cpp::LANGUAGE.into(),
-            highlights: tree_sitter_cpp::HIGHLIGHT_QUERY, // singular
+            highlights: CPP_HIGHLIGHTS.as_str(),
             injections: None,
             injections_extra: None,
             semantic: Some(semantic::CPP),

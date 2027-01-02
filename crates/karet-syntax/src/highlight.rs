@@ -770,6 +770,7 @@ mod tests {
                  printf(\"%d\\n\", MAX);\n}\n",
                 3,
             ),
+            ("cpp", CPP, 3),
             (
                 "yaml",
                 "a: 1\nb:\n  - x\n  - y\nc: |\n  block\n  text\nd: \"q\"\n",
@@ -789,6 +790,107 @@ mod tests {
                 incremental_matches_full(lang, source, seed, 80)?;
             }
         }
+        Ok(())
+    }
+
+    /// The token painted over `needle`'s first byte in `text`.
+    fn token_of(highlights: &Highlights, text: &str, needle: &str) -> Option<TokenId> {
+        let at = text.find(needle)?;
+        highlights
+            .spans_in(span(at, at + 1))
+            .first()
+            .map(|s| s.token)
+    }
+
+    const CPP: &str = r#"// note
+#pragma once
+#include <vector>
+#include "harness.hpp"
+using namespace std;
+
+struct Settings : Base {
+  bool planes = false;
+  static List<Settings> list() { return s.flag("a\n", &Settings::planes); }
+};
+
+inline Bytes write(const Image *image) {
+  const char *chroma = nullptr;
+  switch (image->format) {
+    case PIXEL_420: break;
+  }
+  const std::string header = prefix + std::to_string(image->width);
+  std::vector<std::chrono::seconds> waits = std::chrono::round<Unit>(raw);
+  std::vector<int>::iterator it = std::make_unique<int>(7) / 2;
+  std::this_thread::sleep_for(waits);
+  mine::string other = mine::to_string(deep::er::call());
+  plain(std::cout);
+}
+void Outer::Inner::defined() {}
+"#;
+
+    /// C++'s own query holds only what it adds to C's, so this fails for most of
+    /// the table unless the C query is layered under it.
+    #[test]
+    fn a_cpp_header_is_highlighted_by_role() -> Result<(), Box<dyn std::error::Error>> {
+        use karet_core::StandardToken as T;
+
+        let lang = karet_treesitter::language_id_from_path(std::path::Path::new("decode.hpp"))
+            .ok_or("the C++ grammar is not compiled in")?;
+        let tree = karet_treesitter::LayeredParser::new().parse(lang, CPP)?;
+        let highlights = LayeredHighlighter::new().highlight(&tree, CPP);
+        let wrong: Vec<_> = [
+            // What C++ shares with C.
+            ("// note", T::Comment),
+            ("#pragma", T::Keyword),
+            ("#include", T::Keyword),
+            ("<vector>", T::String),
+            ("\"harness", T::String),
+            ("struct", T::Keyword),
+            ("Settings", T::Type),
+            ("bool", T::Type),
+            ("planes", T::Property),
+            ("static", T::Keyword),
+            ("return", T::Keyword),
+            ("flag", T::Function),
+            ("switch", T::Keyword),
+            ("PIXEL_420", T::Constant),
+            ("write", T::Function),
+            ("image", T::Variable),
+            ("->", T::Operator),
+            ("7)", T::Number),
+            ("plain(", T::Function),
+            // What C++ adds.
+            ("list()", T::Function),
+            ("nullptr", T::Constant),
+            // What neither upstream query captures.
+            ("false", T::Boolean),
+            ("\\n", T::StringEscape),
+            ("/ 2", T::Operator),
+            ("call()", T::Function),
+            ("defined()", T::Function),
+            ("std;", T::Namespace),
+            // Standard-library names, at each depth a name is qualified to.
+            ("std::string", T::Namespace),
+            ("string header", T::TypeBuiltin),
+            ("to_string(image", T::FunctionBuiltin),
+            ("vector<std", T::TypeBuiltin),
+            ("chrono::seconds", T::Namespace),
+            ("seconds>", T::TypeBuiltin),
+            ("round<", T::FunctionBuiltin),
+            ("vector<int>", T::TypeBuiltin),
+            ("iterator", T::TypeBuiltin),
+            ("make_unique", T::FunctionBuiltin),
+            ("sleep_for", T::FunctionBuiltin),
+            ("cout", T::Variable),
+            // The same names under another namespace are not the standard ones.
+            ("string other", T::Type),
+            ("to_string(deep", T::Function),
+        ]
+        .into_iter()
+        .map(|(needle, token)| (needle, token_of(&highlights, CPP, needle), token.id()))
+        .filter(|(_, got, want)| *got != Some(*want))
+        .collect();
+        assert!(wrong.is_empty(), "(needle, got, want): {wrong:?}");
         Ok(())
     }
 

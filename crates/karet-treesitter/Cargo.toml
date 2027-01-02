@@ -22,7 +22,9 @@ lang-typescript = ["dep:tree-sitter-typescript"]
 lang-json       = ["dep:tree-sitter-json"]
 lang-go         = ["dep:tree-sitter-go"]
 lang-c          = ["dep:tree-sitter-c"]
-lang-cpp        = ["dep:tree-sitter-cpp"]
+# C++'s highlights query builds on C's, so it needs that grammar crate too; the C
+# language itself stays out of the registry unless `lang-c` is on.
+lang-cpp        = ["dep:tree-sitter-cpp", "dep:tree-sitter-c"]
 lang-csharp     = ["dep:tree-sitter-c-sharp"]
 lang-java       = ["dep:tree-sitter-java"]
 lang-ruby       = ["dep:tree-sitter-ruby"]
