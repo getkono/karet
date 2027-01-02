@@ -1,3 +1,6 @@
+#[cfg(feature = "lang-c")]
+mod query;
+
 use super::*;
 
 #[test]
