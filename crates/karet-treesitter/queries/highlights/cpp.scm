@@ -1,7 +1,8 @@
 
 ; karet's additions to the C++ highlights query, which sits before this one; C's
 ; follows it. Where two captures tie on a node, the more dotted name wins, then the
-; one named first, so C's catch-all `(identifier) @variable` must come last.
+; one named first, so C's query, which names `@constant` before `@function`, must come last.
+; A catch-all `@variable` yields to any narrower reading wherever it is named.
 
 ; Tokens neither upstream query captures.
 

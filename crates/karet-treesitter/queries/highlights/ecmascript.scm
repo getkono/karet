@@ -1,7 +1,7 @@
 ; The tie order for the JavaScript family, placed above the upstream queries. Where two
-; captures tie on a node, the more dotted name wins, then the one named first. JavaScript's
-; query opens with the catch-all `(identifier) @variable`, which would otherwise win over
-; every narrower reading of an identifier.
+; captures tie on a node, the more dotted name wins, then the one named first; only
+; a catch-all `@variable` yields to either. JavaScript's query names `@constructor` before
+; `@constant`, so an all-capitals name would otherwise be a type.
 ;
 ; These patterns repeat upstream's; what matters is the order they name the captures in.
 ; A function's position says more than how a name is spelled, so it comes first, and an

@@ -1,6 +1,6 @@
 //! Web and template grammar entries.
 
-#[cfg(feature = "lang-typescript")]
+#[cfg(any(feature = "lang-javascript", feature = "lang-typescript"))]
 use std::sync::LazyLock;
 
 #[cfg(any(feature = "lang-sass", feature = "lang-mdx"))]
@@ -49,6 +49,21 @@ pub(super) const JS_GRAPHQL_MARKER_INJECTION: &str = r#"
  (#set! injection.include-children))
 "#;
 
+/// The JavaScript highlights query: karet's tie order, then upstream's.
+///
+/// A class's own name is a type even in all capitals, so `@type` is named before
+/// `ecmascript.scm` names `@constant`. TypeScript needs no such pattern, because its
+/// grammar gives class names a node kind of their own.
+#[cfg(feature = "lang-javascript")]
+pub(super) static JS_HIGHLIGHTS: LazyLock<String> = LazyLock::new(|| {
+    [
+        "[(class_declaration name: (identifier) @type) (class name: (identifier) @type)]\n",
+        include_str!("../../queries/highlights/ecmascript.scm"),
+        tree_sitter_javascript::HIGHLIGHT_QUERY,
+    ]
+    .concat()
+});
+
 /// What neither upstream highlights query captures: some of what TypeScript adds to
 /// JavaScript, and statement labels.
 #[cfg(feature = "lang-typescript")]
@@ -62,8 +77,7 @@ const TS_HIGHLIGHTS_EXTRA: &str = r#"
 "#;
 
 /// Names in object shorthand, which take the token the bare name has. Upstream captures
-/// only the all-capitals ones. This goes last, because naming `@variable` above the JSX
-/// query would make it win over `@tag`.
+/// only the all-capitals ones.
 #[cfg(feature = "lang-typescript")]
 const SHORTHAND_HIGHLIGHTS: &str = r#"
 [(shorthand_property_identifier) (shorthand_property_identifier_pattern)] @variable

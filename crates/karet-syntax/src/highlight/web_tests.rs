@@ -44,7 +44,7 @@ outer: for (;;) { break outer; }
 /// Highlight `text` as the file `path` and list every needle whose token is not the
 /// expected one, as (needle, found, expected).
 #[allow(clippy::type_complexity, reason = "a test-only failure listing")]
-fn mismatches<'a>(
+pub(super) fn mismatches<'a>(
     path: &str,
     text: &str,
     expected: &[(&'a str, karet_core::StandardToken)],

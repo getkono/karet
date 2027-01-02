@@ -90,6 +90,7 @@ impl Highlighter {
                     token: *token,
                     layer,
                     specificity: *specificity,
+                    catch_all: self.query.is_catch_all(rc.pattern),
                     key: rc.capture,
                 });
             }
@@ -256,7 +257,9 @@ fn keep<'a>(
 }
 
 /// An intermediate capture: a byte range, its token, and the three keys that break an
-/// exact same-range tie — producing layer, capture-name specificity, capture index.
+/// exact same-range tie — producing layer, capture-name specificity, capture index —
+/// which a catch-all `@variable` then yields to a narrower reading.
+#[derive(Clone, Copy)]
 struct Cap {
     start: usize,
     end: usize,
@@ -265,6 +268,8 @@ struct Cap {
     layer: u32,
     /// Dot-segment count of the capture name; see [`specificity`].
     specificity: u8,
+    /// Whether the pattern matches every node of its kind; see [`Query::is_catch_all`].
+    catch_all: bool,
     key: u32,
 }
 
@@ -275,6 +280,20 @@ impl Cap {
             start: BytePos(self.start),
             end: BytePos(self.end),
         }
+    }
+
+    /// Whether `other`, a later capture of the same range in the same layer, replaces this
+    /// one: a pattern asking for more than a node kind beats a catch-all `@variable`. Only
+    /// the plain name yields, so `@variable.builtin` keeps the tie it wins by being dotted.
+    ///
+    /// Many queries open with `(identifier) @variable` and refine it further down, so the
+    /// capture index alone would leave every function and constant a plain variable.
+    fn yields_to(&self, other: &Self) -> bool {
+        self.catch_all
+            && self.token == TokenId::VARIABLE
+            && self.specificity == 1
+            && self.layer == other.layer
+            && !other.catch_all
     }
 }
 
@@ -287,7 +306,8 @@ fn flatten(mut caps: Vec<Cap>) -> Vec<HighlightSpan> {
     // most specific reading wins, in order: the deeper layer (an injected language's
     // view of a node beats its host's), then the narrower capture name
     // (`comment.documentation` beats `comment`), then the lower capture index as a
-    // deterministic last resort.
+    // deterministic last resort. A catch-all `@variable` that comes out first still yields
+    // below to the first narrower reading after it.
     caps.sort_by(|a, b| {
         a.start
             .cmp(&b.start)
@@ -327,23 +347,19 @@ fn flatten(mut caps: Vec<Cap>) -> Vec<HighlightSpan> {
             stack.pop();
         }
         // Open every capture starting exactly here. Skip one with the same range as
-        // the current innermost (its lower-key sibling already claimed the range).
+        // the current innermost (its lower-key sibling already claimed the range), unless
+        // that sibling yields to it.
         while let Some(c) = caps.get(i) {
             if c.start != pos {
                 break;
             }
-            let dup = stack
-                .last()
-                .is_some_and(|t| t.start == c.start && t.end == c.end);
-            if !dup {
-                stack.push(Cap {
-                    start: c.start,
-                    end: c.end,
-                    token: c.token,
-                    layer: c.layer,
-                    specificity: c.specificity,
-                    key: c.key,
-                });
+            match stack
+                .last_mut()
+                .filter(|top| top.start == c.start && top.end == c.end)
+            {
+                Some(top) if top.yields_to(c) => *top = *c,
+                Some(_) => {},
+                None => stack.push(*c),
             }
             i += 1;
         }
@@ -374,6 +390,9 @@ fn emit(out: &mut Vec<HighlightSpan>, start: usize, end: usize, token: TokenId) 
 mod web_tests;
 
 #[cfg(test)]
+mod catch_all_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -384,6 +403,7 @@ mod tests {
             token,
             layer: 0,
             specificity: 1,
+            catch_all: false,
             key,
         }
     }
@@ -396,6 +416,7 @@ mod tests {
             token,
             layer,
             specificity: 1,
+            catch_all: false,
             key: 0,
         }
     }
@@ -408,6 +429,7 @@ mod tests {
             token,
             layer: 0,
             specificity,
+            catch_all: false,
             key,
         }
     }
@@ -516,6 +538,7 @@ mod tests {
                 token: TokenId::KEYWORD,
                 layer: 1,
                 specificity: 1,
+                catch_all: false,
                 key: 9,
             },
         ]);
@@ -776,6 +799,7 @@ mod tests {
             ("cpp", CPP, 3),
             ("typescript", web_tests::TS, 3),
             ("tsx", web_tests::TSX, 3),
+            ("python", catch_all_tests::PYTHON, 3),
             (
                 "yaml",
                 "a: 1\nb:\n  - x\n  - y\nc: |\n  block\n  text\nd: \"q\"\n",
