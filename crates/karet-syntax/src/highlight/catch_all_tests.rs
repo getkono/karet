@@ -226,6 +226,18 @@ fn module_names_are_namespaces() -> TestResult {
     ];
     assert_eq!(mismatches("cart.ml", ocaml, &expected)?, []);
 
+    let interface = "module type Shop = sig end\nmodule Cart : Shop\nval all : int List.t\n";
+    let expected = [
+        ("Shop =", T::Namespace),
+        ("Cart", T::Namespace),
+        ("Shop\n", T::Namespace),
+        ("all", T::Function),
+        ("int", T::Type),
+        ("List", T::Namespace),
+        ("t\n", T::Type),
+    ];
+    assert_eq!(mismatches("cart.mli", interface, &expected)?, []);
+
     let haskell = "module Shop where\nimport Data.Map (Map)\n";
     let expected = [
         ("Shop", T::Namespace),
