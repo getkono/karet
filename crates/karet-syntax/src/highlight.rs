@@ -800,6 +800,7 @@ mod tests {
             ("typescript", web_tests::TS, 3),
             ("tsx", web_tests::TSX, 3),
             ("python", catch_all_tests::PYTHON, 3),
+            ("ruby", catch_all_tests::RUBY, 3),
             (
                 "yaml",
                 "a: 1\nb:\n  - x\n  - y\nc: |\n  block\n  text\nd: \"q\"\n",
