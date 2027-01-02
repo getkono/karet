@@ -300,6 +300,37 @@ async fn reading_a_directory_applies_files_exclude_from_the_root() -> TestResult
     Ok(())
 }
 
+/// A directory outside every workspace root is the base of its own
+/// `files.exclude` globs: an anchored glob matches its direct children.
+#[tokio::test]
+async fn reading_a_directory_outside_every_root_applies_files_exclude_from_itself() -> TestResult {
+    let mut settings = crate::config::Settings::default();
+    settings.files.exclude = vec!["/gen.rs".to_owned()];
+    let (_dir, backend, mut events) = workspace_with(&[], settings).ok_or("a scratch workspace")?;
+    let outside = tempfile::tempdir()?;
+    std::fs::write(outside.path().join("gen.rs"), b"x")?;
+    std::fs::write(outside.path().join("lib.rs"), b"x")?;
+
+    let event = answer(
+        &backend,
+        &mut events,
+        WorkspaceCommand::ReadDirectory {
+            path: outside.path().to_path_buf(),
+            show_hidden: true,
+            respect_gitignore: true,
+        },
+    )
+    .await;
+
+    let Some(Event::DirectoryListed { result, .. }) = event else {
+        return Err(format!("expected DirectoryListed, got {event:?}").into());
+    };
+    let entries = result?;
+    let labels: Vec<&str> = entries.iter().map(|entry| entry.label()).collect();
+    assert_eq!(labels, ["lib.rs"]);
+    Ok(())
+}
+
 /// The mutation rides back on the answer so a client can refresh the right
 /// directories without keeping its own request-to-path map.
 #[tokio::test]
