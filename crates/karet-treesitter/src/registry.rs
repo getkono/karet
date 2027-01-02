@@ -146,6 +146,46 @@ static PYTHON_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new
     .concat()
 });
 
+/// The Ruby highlights query: karet's tie order, then upstream's.
+#[cfg(feature = "lang-ruby")]
+static RUBY_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        include_str!("../queries/highlights/ruby.scm"),
+        tree_sitter_ruby::HIGHLIGHTS_QUERY,
+    ]
+    .concat()
+});
+
+/// The TOML highlights query: karet's tie order, then upstream's.
+#[cfg(feature = "lang-toml")]
+static TOML_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        include_str!("../queries/highlights/toml.scm"),
+        tree_sitter_toml_ng::HIGHLIGHTS_QUERY,
+    ]
+    .concat()
+});
+
+/// The CSS highlights query: karet's additions, then upstream's.
+#[cfg(feature = "lang-css")]
+static CSS_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        include_str!("../queries/highlights/css.scm"),
+        tree_sitter_css::HIGHLIGHTS_QUERY,
+    ]
+    .concat()
+});
+
+/// The YAML highlights query: karet's tie order, then upstream's.
+#[cfg(feature = "lang-yaml")]
+static YAML_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        include_str!("../queries/highlights/yaml.scm"),
+        tree_sitter_yaml::HIGHLIGHTS_QUERY,
+    ]
+    .concat()
+});
+
 /// The C++ highlights query: upstream's, karet's additions, then C's.
 ///
 /// tree-sitter-cpp extends the C grammar, and its query holds only what C++ adds: run
@@ -359,7 +399,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["rb"],
             names: &["ruby", "rb"],
             language: || tree_sitter_ruby::LANGUAGE.into(),
-            highlights: tree_sitter_ruby::HIGHLIGHTS_QUERY,
+            highlights: RUBY_HIGHLIGHTS.as_str(),
             injections: None,
             injections_extra: None,
             semantic: Some(semantic::RUBY),
@@ -404,7 +444,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["toml"],
             names: &["toml"],
             language: || tree_sitter_toml_ng::LANGUAGE.into(),
-            highlights: tree_sitter_toml_ng::HIGHLIGHTS_QUERY,
+            highlights: TOML_HIGHLIGHTS.as_str(),
             injections: None,
             injections_extra: None,
             semantic: Some(semantic::TOML),
@@ -432,7 +472,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["css"],
             names: &["css"],
             language: || tree_sitter_css::LANGUAGE.into(),
-            highlights: tree_sitter_css::HIGHLIGHTS_QUERY,
+            highlights: CSS_HIGHLIGHTS.as_str(),
             injections: None,
             injections_extra: None,
             semantic: Some(semantic::CSS),
@@ -446,7 +486,7 @@ pub(crate) fn all() -> &'static [GrammarInfo] {
             extensions: &["yml", "yaml"],
             names: &["yaml", "yml"],
             language: || tree_sitter_yaml::LANGUAGE.into(),
-            highlights: tree_sitter_yaml::HIGHLIGHTS_QUERY,
+            highlights: YAML_HIGHLIGHTS.as_str(),
             injections: None,
             injections_extra: None,
             semantic: Some(semantic::YAML),

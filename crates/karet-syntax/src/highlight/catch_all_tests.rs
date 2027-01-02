@@ -1,5 +1,6 @@
-//! Names in the grammars whose queries open with a catch-all `(identifier) @variable`:
-//! each narrower reading must win over it, and nothing else may.
+//! Names in the grammars whose queries give every node of a kind a general token, most
+//! often `(identifier) @variable`: each narrower reading must win over it, and nothing
+//! else may.
 
 use karet_core::StandardToken as T;
 use karet_core::TokenId;
@@ -85,6 +86,116 @@ fn python_names_are_highlighted_by_role() -> TestResult {
         ("len", T::FunctionBuiltin),
     ];
     assert_eq!(mismatches("main.py", PYTHON, &expected)?, []);
+    Ok(())
+}
+
+#[test]
+fn yaml_keys_are_properties() -> TestResult {
+    let text = "name: hello\n\"quoted\": 'single'\n7: true\nflow: { inner: deep, 'other': 2 }\nlist:\n  \
+                - item\n";
+    let expected = [
+        ("name", T::Property),
+        ("hello", T::String),
+        ("\"quoted", T::Property),
+        ("'single", T::String),
+        ("7", T::Number),
+        ("inner", T::Property),
+        ("deep", T::String),
+        ("'other", T::Property),
+        ("item", T::String),
+    ];
+    assert_eq!(mismatches("main.yaml", text, &expected)?, []);
+    Ok(())
+}
+
+#[test]
+fn toml_keys_are_properties_and_headers_types() -> TestResult {
+    let text = "name = \"x\"\none.two.three.four.five = 1\n[header]\ninline = { inner = true \
+                }\n[outer.nested]\n[[array]]\n\"quoted\" = 2\n";
+    let expected = [
+        ("name", T::Property),
+        ("\"x", T::String),
+        ("one", T::Property),
+        ("two", T::Property),
+        ("three", T::Property),
+        ("four", T::Property),
+        ("five", T::Property),
+        ("1", T::Number),
+        ("header", T::Type),
+        ("inline", T::Property),
+        ("inner", T::Property),
+        ("outer", T::Type),
+        ("nested", T::Type),
+        ("array", T::Type),
+        ("\"quoted", T::String),
+    ];
+    assert_eq!(mismatches("main.toml", text, &expected)?, []);
+    Ok(())
+}
+
+#[test]
+fn css_pseudo_selectors_are_attributes() -> TestResult {
+    let text = "a:hover {}\np::before {}\n::after {}\n.btn:not(.off) {}\n* { color: red; }\n";
+    let expected = [
+        ("a:", T::Tag),
+        ("hover", T::Attribute),
+        // Both names in `p::before` are tag names to the grammar.
+        ("p::", T::Tag),
+        ("before", T::Attribute),
+        ("after", T::Attribute),
+        ("btn", T::Property),
+        ("not", T::Attribute),
+        ("off", T::Property),
+        // The universal selector is no operator.
+        ("* {", T::Tag),
+        ("color", T::Property),
+    ];
+    assert_eq!(mismatches("main.css", text, &expected)?, []);
+    Ok(())
+}
+
+#[test]
+fn ruby_constants_are_highlighted_by_role() -> TestResult {
+    let text = "MAX_A = 1\nclass URL < BASE\nend\nclass Outer::CSS < Outer::ROOT\nend\nmodule \
+                HTTP\nend\nmodule Outer::TCP\nend\nWidget.new(Outer::LIMIT)\nFLOAT(2)\n";
+    let expected = [
+        ("MAX_A", T::Constant),
+        // A class's, module's or superclass's name is a type, however it is spelled.
+        ("URL", T::Type),
+        ("BASE", T::Type),
+        ("CSS", T::Type),
+        ("ROOT", T::Type),
+        ("HTTP", T::Type),
+        ("TCP", T::Type),
+        ("Widget", T::Type),
+        ("LIMIT", T::Constant),
+        ("FLOAT", T::Method),
+    ];
+    assert_eq!(mismatches("main.rb", text, &expected)?, []);
+    Ok(())
+}
+
+#[test]
+fn elixir_keywords_are_highlighted_by_role() -> TestResult {
+    let text = "defmodule Shop do\n  @spec total(integer) :: integer\n  @for 3\n  def total(count), do: \
+                count\n  defp zero, do: 1\n  if ready do\n    run(other)\n  end\nend\n";
+    let expected = [
+        ("defmodule", T::Keyword),
+        ("do\n", T::Keyword),
+        ("spec", T::Attribute),
+        ("total(integer", T::Function),
+        // An attribute's name is one even where it spells a keyword.
+        ("for 3", T::Attribute),
+        ("def total", T::Keyword),
+        ("total(count", T::Function),
+        ("count)", T::Variable),
+        ("defp", T::Keyword),
+        ("zero", T::Function),
+        ("if", T::Keyword),
+        ("run", T::Function),
+        ("other", T::Variable),
+    ];
+    assert_eq!(mismatches("main.ex", text, &expected)?, []);
     Ok(())
 }
 

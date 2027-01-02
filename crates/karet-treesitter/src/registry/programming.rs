@@ -43,6 +43,16 @@ const OCAML_INTERFACE_HIGHLIGHTS: &str = r#"
 [(type_constructor) (module_name) (module_type_name) (class_name)] @type
 "#;
 
+/// The Elixir highlights query: karet's tie order, then upstream's.
+#[cfg(feature = "lang-elixir")]
+static ELIXIR_HIGHLIGHTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        include_str!("../../queries/highlights/elixir.scm"),
+        tree_sitter_elixir::HIGHLIGHTS_QUERY,
+    ]
+    .concat()
+});
+
 // Each entry is deliberately explicit so feature-subset builds can discard every
 // unused grammar and its query strings; splitting the table would obscure that audit.
 #[allow(clippy::too_many_lines)]
@@ -169,7 +179,7 @@ pub(super) fn push(grammars: &mut Vec<GrammarInfo>) {
         extensions: &["ex", "exs"],
         names: &["elixir", "ex"],
         language: || tree_sitter_elixir::LANGUAGE.into(),
-        highlights: tree_sitter_elixir::HIGHLIGHTS_QUERY,
+        highlights: ELIXIR_HIGHLIGHTS.as_str(),
         injections: Some(tree_sitter_elixir::INJECTIONS_QUERY),
         injections_extra: None,
         semantic: None,
