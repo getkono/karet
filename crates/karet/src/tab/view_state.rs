@@ -1,5 +1,7 @@
 //! Viewport state for tabs with custom render models.
 
+use karet_editor::TableData;
+use karet_editor::TableViewState;
 use karet_markdown::WrappedDocument;
 
 /// How a diff tab is laid out.
@@ -25,6 +27,21 @@ pub(crate) struct MarkdownPreviewState {
     pub(crate) rendered: Option<PreviewKey>,
     /// The first visible wrapped line.
     pub(crate) scroll: u16,
+    /// Whether the preview fills the whole pane, hiding the source editor, rather
+    /// than sharing the pane with it.
+    pub(crate) full_pane: bool,
+}
+
+/// View-local state for a TSV file's table preview beside a code editor.
+#[derive(Default)]
+pub(crate) struct TablePreviewState {
+    /// The parsed table.
+    pub(crate) data: TableData,
+    /// The document version [`Self::data`] was parsed from.
+    pub(crate) parsed: Option<u64>,
+    /// Where the table is scrolled to. Its row follows the source editor's first
+    /// visible line (see `App::set_markdown_preview_scroll`).
+    pub(crate) view: TableViewState,
     /// Whether the preview fills the whole pane, hiding the source editor, rather
     /// than sharing the pane with it.
     pub(crate) full_pane: bool,

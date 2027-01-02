@@ -98,6 +98,7 @@ mod tabs_search;
 mod terminal;
 mod theme_picker;
 mod todos;
+mod tsv_preview;
 mod unsupported;
 mod vertical_motion;
 mod vi;

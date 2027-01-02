@@ -29,11 +29,26 @@ fn contains(buffer: &TextBuffer, needle: &str) -> bool {
 }
 
 /// [`karet_editor::conflict_decorations`] for `buffer`, whose text `text` is.
-pub(super) fn conflict_decorations(buffer: &TextBuffer, text: &TextSnapshot) -> Vec<Decoration> {
+fn conflict_decorations(buffer: &TextBuffer, text: &TextSnapshot) -> Vec<Decoration> {
     if !contains(buffer, CONFLICT_START) {
         return Vec::new();
     }
     karet_editor::conflict_decorations(text)
+}
+
+/// The [`conflict_decorations`] of `buffer`, out of `cache` unless its version moved.
+pub(super) fn cached_conflicts<'a>(
+    cache: &'a mut Option<(u64, Vec<Decoration>)>,
+    buffer: &TextBuffer,
+    text: &TextSnapshot,
+) -> &'a [Decoration] {
+    let version = buffer.version();
+    if cache.as_ref().is_none_or(|(cached, _)| *cached != version) {
+        *cache = Some((version, conflict_decorations(buffer, text)));
+    }
+    cache
+        .as_ref()
+        .map_or(&[][..], |(_, decorations)| decorations.as_slice())
 }
 
 #[cfg(test)]

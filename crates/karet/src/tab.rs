@@ -57,6 +57,7 @@ pub(crate) use view_state::SvgPaint;
 pub(crate) use view_state::SvgPreviewState;
 #[cfg(feature = "svg")]
 pub(crate) use view_state::SvgRaster;
+pub(crate) use view_state::TablePreviewState;
 pub use view_state::ViewMode;
 
 use crate::pending::Pending;
@@ -505,6 +506,8 @@ pub struct Tab {
     pub(crate) markdown_table_lines: std::sync::Arc<Vec<RangeInclusive<u32>>>,
     /// A rendered Markdown preview shown inside this editor view, when enabled.
     pub(crate) markdown_preview: Option<MarkdownPreviewState>,
+    /// A TSV file's table preview shown inside this editor view, when enabled.
+    pub(crate) table_preview: Option<TablePreviewState>,
     /// A rendered SVG preview shown inside this editor view, when enabled.
     #[cfg(feature = "svg")]
     pub(crate) svg_preview: Option<SvgPreviewState>,
@@ -591,6 +594,7 @@ impl Tab {
             conflict_decorations: None,
             markdown_table_lines: std::sync::Arc::default(),
             markdown_preview: None,
+            table_preview: None,
             #[cfg(feature = "svg")]
             svg_preview: None,
             merge_conflict: None,
@@ -895,7 +899,7 @@ impl Tab {
     /// not change: a text document takes the new path's text type, while a CBOR
     /// document stays CBOR (the session still saves it as CBOR), and a text
     /// document renamed to `.cbor` is still text, so it keeps the type it had. An
-    /// open Markdown or SVG preview closes when the new type has none.
+    /// open Markdown, SVG or TSV preview closes when the new type has none.
     pub(crate) fn retarget(&mut self, path: &Path) {
         let target = match &mut self.kind {
             TabKind::Code {
@@ -924,6 +928,9 @@ impl Tab {
         // command, left to close it.
         if !self.is_markdown() {
             self.markdown_preview = None;
+        }
+        if !self.is_tsv() {
+            self.table_preview = None;
         }
         #[cfg(feature = "svg")]
         if !self.is_svg() {

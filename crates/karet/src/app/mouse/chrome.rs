@@ -420,10 +420,10 @@ impl App {
     /// focus where it is. Returns `true` when the event was a wheel notch over a
     /// pane's content.
     ///
-    /// Within the pane the notch goes to the part under the pointer: the Markdown
+    /// Within the pane the notch goes to the part under the pointer: the rendered
     /// preview beside the source, the commit view's file rail, or the document.
     /// Horizontal notches, and Shift with a vertical one, scroll columns over the
-    /// document itself.
+    /// document itself and over a TSV file's table.
     pub(in crate::app) fn pane_wheel(&mut self, mouse: MouseEvent) -> bool {
         let point = (mouse.column, mouse.row);
         let (delta, horizontal) = match mouse.kind {
@@ -454,6 +454,10 @@ impl App {
             // The Seam view answers the wheel itself, from the hit map it recorded in
             // whichever pane painted it; the document scroll below has nothing to move.
             if app.seam_mouse(mouse) {
+                return;
+            }
+            let columns = horizontal || shift;
+            if columns && in_preview && app.scroll_table_columns(delta) {
                 return;
             }
             if horizontal {
@@ -493,6 +497,7 @@ impl App {
                     ScrollSurface::TabRows
                         | ScrollSurface::TabColumns
                         | ScrollSurface::EditorPreview
+                        | ScrollSurface::EditorPreviewColumns
                         | ScrollSurface::CommitFileRail
                 )
             });

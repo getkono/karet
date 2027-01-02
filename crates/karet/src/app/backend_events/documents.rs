@@ -183,6 +183,7 @@ impl App {
                     scroll: 0,
                 };
                 tab.markdown_preview = None;
+                tab.table_preview = None;
                 #[cfg(feature = "svg")]
                 {
                     tab.svg_preview = None;

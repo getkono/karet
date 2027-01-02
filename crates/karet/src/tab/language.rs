@@ -34,6 +34,18 @@ impl Tab {
             .is_some_and(|file_type| file_type.name() == "SVG")
     }
 
+    /// Whether this is a code tab editing tab-separated values. CSV shares the file
+    /// type but not the format, so the extension decides.
+    #[must_use]
+    pub(crate) fn is_tsv(&self) -> bool {
+        self.file_type()
+            .is_some_and(|file_type| file_type.name() == "CSV")
+            && self
+                .path()
+                .and_then(std::path::Path::extension)
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("tsv"))
+    }
+
     /// Whether a rendered preview of this tab's document is open in its view.
     #[must_use]
     pub(crate) fn previewing(&self) -> bool {
@@ -41,7 +53,7 @@ impl Tab {
         if self.svg_preview.is_some() {
             return true;
         }
-        self.markdown_preview.is_some()
+        self.markdown_preview.is_some() || self.table_preview.is_some()
     }
 
     /// Whether this tab soft-wraps long lines: the configured `override_` when

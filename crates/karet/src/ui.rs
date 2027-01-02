@@ -64,6 +64,7 @@ use karet_session::ConfigLayerStatus;
 use karet_session::DocumentId;
 use karet_session::LoadedConfig;
 use karet_text::TextBuffer;
+use karet_text::TextSnapshot;
 use karet_theme::Theme;
 use karet_vcs::StatusKind;
 use karet_widgets::CompletionPopup;
@@ -723,6 +724,9 @@ fn pane_actions(tab: &Tab) -> Vec<(UiIcon, Command, bool)> {
             let mut actions = previews(full_pane).to_vec();
             actions.push((UiIcon::FormatTable, Command::FormatMarkdownTables, false));
             actions
+        },
+        TabKind::Code { .. } if tab.is_tsv() => {
+            previews(tab.table_preview.as_ref().map(|open| open.full_pane)).to_vec()
         },
         #[cfg(feature = "svg")]
         TabKind::Code { .. } if tab.is_svg() => {

@@ -29,6 +29,7 @@ use crate::tab::FillView;
 use crate::tab::MarkdownPreviewState;
 use crate::tab::Tab;
 use crate::tab::TabKind;
+use crate::tab::TablePreviewState;
 use crate::tab::place_fill;
 use crate::workspace;
 
@@ -159,13 +160,16 @@ impl App {
         self.reconcile_open_docs();
     }
 
-    /// Toggle a rendered preview inside the active Markdown or SVG editor view.
+    /// Toggle a rendered preview inside the active Markdown, SVG or TSV editor view.
     ///
     /// The preview is view-local state: it does not create another tab, pane, or
     /// session-document reference. The source editor retains keyboard focus.
     pub(super) fn open_markdown_preview_side(&mut self) {
         #[cfg(feature = "svg")]
         if self.toggle_svg_preview(false) {
+            return;
+        }
+        if self.toggle_table_preview(false) {
             return;
         }
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -183,12 +187,15 @@ impl App {
         self.keyboard.focus_editor();
     }
 
-    /// Toggle the active Markdown or SVG tab's preview between filling the whole pane and
+    /// Toggle the active Markdown, SVG or TSV tab's preview between filling the whole pane and
     /// sharing it with the source. With no preview open, this opens one already
     /// filling the pane; the side toggle still closes the preview from either layout.
     pub(super) fn toggle_markdown_preview_full_pane(&mut self) {
         #[cfg(feature = "svg")]
         if self.toggle_svg_preview(true) {
+            return;
+        }
+        if self.toggle_table_preview(true) {
             return;
         }
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -210,12 +217,33 @@ impl App {
         self.keyboard.focus_editor();
     }
 
+    /// Toggle the active TSV tab's table: open or close it, or, with `full_pane`, move
+    /// it between filling the pane and sharing it with the source (opening it full if it
+    /// is closed). Returns `false`, doing nothing, on any other tab.
+    fn toggle_table_preview(&mut self, full_pane: bool) -> bool {
+        let Some(tab) = self.tabs.get_mut(self.active).filter(|tab| tab.is_tsv()) else {
+            return false;
+        };
+        match tab.table_preview.as_mut() {
+            Some(preview) if full_pane => preview.full_pane = !preview.full_pane,
+            Some(_) => tab.table_preview = None,
+            None => {
+                tab.table_preview = Some(TablePreviewState {
+                    full_pane,
+                    ..TablePreviewState::default()
+                });
+            },
+        }
+        self.keyboard.focus_editor();
+        true
+    }
+
     /// Say that the active tab holds nothing a preview can render.
     fn refuse_preview(&mut self) {
         let message = if cfg!(feature = "svg") {
-            "preview: not a Markdown or SVG file"
+            "preview: not a Markdown, SVG or TSV file"
         } else {
-            "preview: this build previews only Markdown files"
+            "preview: this build previews only Markdown and TSV files"
         };
         self.notify(Report::Refusal, NotificationKind::System, message);
     }

@@ -112,7 +112,7 @@ fn only_an_svg_or_markdown_tab_takes_a_preview() {
     assert!(preview(&app).is_none());
     assert_eq!(
         last_message(&app).as_deref(),
-        Some("preview: not a Markdown or SVG file")
+        Some("preview: not a Markdown, SVG or TSV file")
     );
 }
 
