@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/getkono/karet/compare/karet-treesitter-v0.8.0...karet-treesitter-v0.9.0) - 2027-01-02
+
+### Added
+
+- *(syntax)* add constants, variants, bodiless functions and impls to the Rust outline ([#898](https://github.com/getkono/karet/pull/898))
+- highlight and format Pkl files ([#885](https://github.com/getkono/karet/pull/885))
+
+### Fixed
+
+- *(syntax)* colour module names in Elixir and the other grammars that mark them ([#908](https://github.com/getkono/karet/pull/908))
+- *(treesitter)* give Ruby locals, parameters and visibility words their own token ([#905](https://github.com/getkono/karet/pull/905))
+- *(treesitter)* give keys, pseudo-classes, constants and keywords their own token ([#902](https://github.com/getkono/karet/pull/902))
+- *(syntax)* [**breaking**] colour function, constant and class names in C, JavaScript and Python ([#901](https://github.com/getkono/karet/pull/901))
+- *(treesitter)* complete TypeScript and TSX highlighting ([#899](https://github.com/getkono/karet/pull/899))
+- *(treesitter)* complete C++ highlighting and mark std names ([#893](https://github.com/getkono/karet/pull/893))
+
+### Other
+
+- float the Rust toolchains and check the MSRV on every pull request ([#840](https://github.com/getkono/karet/pull/840))
+
 ## [0.8.0](https://github.com/getkono/karet/compare/karet-treesitter-v0.7.1...karet-treesitter-v0.8.0) - 2026-11-14
 
 ### Added

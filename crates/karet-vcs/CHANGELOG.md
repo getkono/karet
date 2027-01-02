@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/getkono/karet/compare/karet-vcs-v0.8.0...karet-vcs-v0.9.0) - 2027-01-02
+
+### Fixed
+
+- *(session)* stop inline blame from raising error notifications and keep the underlying Git error
+- *(vcs)* open SHA-256 Git repositories
+
+### Other
+
+- keep environment-supplied git config out of the commands karet starts ([#888](https://github.com/getkono/karet/pull/888))
+- keep environment-supplied git config out of fixtures ([#886](https://github.com/getkono/karet/pull/886))
+- *(github,session,vcs)* move test modules to the end of their files
+- float the Rust toolchains and check the MSRV on every pull request ([#840](https://github.com/getkono/karet/pull/840))
+
 ## [0.8.0](https://github.com/getkono/karet/compare/karet-vcs-v0.7.1...karet-vcs-v0.8.0) - 2026-11-14
 
 ### Other
