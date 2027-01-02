@@ -58,9 +58,22 @@ fn list_dir(
     show_hidden: bool,
     respect_gitignore: bool,
 ) -> Option<Result<Vec<DirEntry>, String>> {
+    list_dir_without(path, path, &[], show_hidden, respect_gitignore)
+}
+
+/// [`list_dir`] in the workspace at `root`, with `files.exclude` set to `excludes`.
+fn list_dir_without(
+    root: &Path,
+    path: &Path,
+    excludes: &[&str],
+    show_hidden: bool,
+    respect_gitignore: bool,
+) -> Option<Result<Vec<DirEntry>, String>> {
     let (_, event) = answer(FsJob::ReadDirectory {
         id: RequestId(1),
+        root: root.to_path_buf(),
         path: path.to_path_buf(),
+        excludes: excludes.iter().map(|glob| (*glob).to_owned()).collect(),
         show_hidden,
         respect_gitignore,
     });
@@ -270,6 +283,52 @@ fn hidden_entries_are_omitted_unless_asked_for() -> TestResult {
 
     assert_eq!(labels(&hidden), ["main.rs"]);
     assert!(labels(&shown).contains(&".env".to_owned()), "{shown:?}");
+    Ok(())
+}
+
+/// Each `files.exclude` glob hides its match outright, unlike a gitignored
+/// entry, which stays listed and flagged.
+#[test]
+fn excluded_entries_are_left_out_of_a_listing() -> TestResult {
+    let dir = tree(&[
+        (".gitignore", b"ignored.rs\n"),
+        (".gitattributes", b"x"),
+        ("ignored.rs", b"x"),
+        ("main.rs", b"x"),
+        ("out/gen.rs", b"x"),
+        ("out/keep.rs", b"x"),
+    ])
+    .ok_or("a scratch tree")?;
+    let root = dir.path();
+    let listed = |path: &Path, excludes: &[&str], respect_gitignore| {
+        list_dir_without(root, path, excludes, true, respect_gitignore)
+            .ok_or("a listing answer".to_owned())?
+            .map(|entries| labels(&entries))
+    };
+
+    for respect_gitignore in [false, true] {
+        assert_eq!(
+            listed(root, &[".git*", "out"], respect_gitignore)?,
+            ["ignored.rs", "main.rs"]
+        );
+    }
+    // Globs are relative to the workspace root, not the directory listed.
+    let out = root.join("out");
+    assert_eq!(
+        listed(&out, &["out/gen.rs", "/keep.rs"], true)?,
+        ["keep.rs"]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_invalid_exclude_glob_hides_nothing_and_spares_the_others() -> TestResult {
+    let dir = tree(&[("a.rs", b"x"), ("b.md", b"x")]).ok_or("a scratch tree")?;
+
+    let entries = list_dir_without(dir.path(), dir.path(), &["[", "*.md"], true, true)
+        .ok_or("a listing answer")??;
+
+    assert_eq!(labels(&entries), ["a.rs"]);
     Ok(())
 }
 

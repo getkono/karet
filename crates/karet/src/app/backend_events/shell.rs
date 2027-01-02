@@ -49,7 +49,13 @@ impl App {
         // the list wrong. Compare before `apply_loaded_config` overwrites them,
         // and only for `spellcheck` — an unrelated edit must not cost a walk.
         let spellcheck_changed = report.settings.spellcheck != self.settings.spellcheck;
+        // The backend leaves `files.exclude` matches out of every listing, so the
+        // ones the explorer holds were read under the old globs.
+        let files_exclude_changed = report.settings.files.exclude != self.settings.files.exclude;
         self.apply_loaded_config(report.clone(), false);
+        if files_exclude_changed {
+            self.refresh_listings();
+        }
         if spellcheck_changed {
             // Turning the checker off retires the panel; otherwise the list it is
             // showing is now wrong and has to be walked again.
@@ -188,6 +194,8 @@ mod tests {
     use karet_session::Event as SessionEvent;
 
     use crate::app::tests::support::app;
+    use crate::app::tests::support::app_at;
+    use crate::app::tests::support::build_explorer_from_disk;
     use crate::app::tests::support::text_tab;
     use crate::app::*;
     use crate::completion::PendingCompletion;
@@ -241,6 +249,27 @@ mod tests {
         settings.search.exclude = vec![".*".to_string()];
         reload(&mut app, settings);
         assert_eq!(listed(&mut app), ["a.rs"]);
+    }
+
+    /// Listings are filtered by the backend, so a changed `files.exclude` reads
+    /// the ones the explorer holds again, and any other reload does not.
+    #[test]
+    fn a_reloaded_files_exclude_reads_the_explorers_listings_again() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("a.rs"), "x").expect("write");
+        let mut app = app_at(dir.path().to_path_buf());
+        build_explorer_from_disk(&mut app);
+        assert!(app.pending_listings.is_empty());
+
+        let mut settings = Settings::default();
+        settings.editor.tab_size = 7;
+        reload(&mut app, settings.clone());
+        assert!(app.pending_listings.is_empty());
+
+        settings.files.exclude = vec!["*.rs".to_string()];
+        reload(&mut app, settings);
+        let asked: Vec<&PathBuf> = app.pending_listings.values().collect();
+        assert_eq!(asked, [dir.path()]);
     }
 
     /// An app whose active tab is a code tab, so per-language settings apply.

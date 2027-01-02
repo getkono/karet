@@ -38,6 +38,36 @@ impl Session {
         });
     }
 
+    /// List one directory's children for the explorer, without what
+    /// `files.exclude` hides.
+    ///
+    /// The globs are relative to the workspace root holding `path`; a directory
+    /// outside every root is its own.
+    pub(super) fn read_directory(
+        &self,
+        id: RequestId,
+        path: PathBuf,
+        show_hidden: bool,
+        respect_gitignore: bool,
+    ) {
+        let root = self
+            .config
+            .roots
+            .iter()
+            .filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+            .unwrap_or(&path)
+            .clone();
+        self.submit_fs(FsJob::ReadDirectory {
+            id,
+            root,
+            path,
+            excludes: self.config.settings().files.exclude.clone(),
+            show_hidden,
+            respect_gitignore,
+        });
+    }
+
     /// Record what `view` is displaying of `doc`.
     ///
     /// Highlights are scoped to this window, so a stale viewport costs correctness

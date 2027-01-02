@@ -256,7 +256,7 @@ the typing after it in two steps rather than one.
 | `autoSaveDelay` | number | `1000` | Delay (ms) for `afterDelay`. |
 | `encoding` | `"auto"`\|`"utf-8"`\|`"utf-8-bom"` | `"auto"` | Encoding on save: `auto` keeps the file's own (no BOM for a new file), `utf-8` drops a byte-order mark, `utf-8-bom` writes one. An `.editorconfig` `charset` overrides it. |
 | `eol` | `"auto"`\|`"lf"`\|`"crlf"` | `"auto"` | Line-ending style on save. |
-| `exclude` | string[] | `[]` | Globs hidden from the file explorer. |
+| `exclude` | string[] | `[]` | Globs hidden from the file explorer, relative to the workspace root. A folder is hidden by its own name (`"vendor"`); `"vendor/**"` hides only what is inside it. |
 | `watcherExclude` | string[] | `[]` | Globs excluded from the filesystem watcher. |
 | `backup` | bool | `true` | Keep crash-recovery backups of unsaved buffers (see below). |
 | `backupInterval` | number | `30000` | Milliseconds a buffer stays dirty before its backup is written. |

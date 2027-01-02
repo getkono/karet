@@ -1,12 +1,15 @@
 //! Directory and workspace listings.
 //!
-//! Both are gitignore-aware walks, and both deliberately *flag* rather than hide:
-//! an ignored entry still appears in a tree (dimmed, the way VS Code shows it), so
-//! a user can see what is on disk even when the build system generated it.
+//! Both are gitignore-aware walks. A directory listing deliberately *flags* rather
+//! than hides: an ignored entry still appears in a tree (dimmed, the way VS Code
+//! shows it), so a user can see what is on disk even when the build system
+//! generated it. Only what the user's own exclude globs name is left out.
 
 use std::path::Path;
 use std::path::PathBuf;
 
+use ignore::overrides::Override;
+use ignore::overrides::OverrideBuilder;
 use karet_core::DirEntry;
 
 /// Walk `root` for the quick-open list, leaving out what the `excludes` globs
@@ -26,7 +29,26 @@ pub(super) fn workspace_files(
     (files, truncated)
 }
 
-/// List the immediate children of `dir` in display order.
+/// Compile the `files.exclude` globs, relative to the workspace `root`.
+///
+/// A glob that does not compile hides nothing: a typo in one setting must not
+/// empty the explorer, or stop the other globs from applying.
+pub(super) fn exclude_globs(root: &Path, globs: &[String]) -> Override {
+    let mut overrides = OverrideBuilder::new(root);
+    for glob in globs {
+        // `!glob` excludes in override syntax.
+        if let Err(error) = overrides.add(&format!("!{glob}")) {
+            tracing::warn!("files.exclude: ignoring {glob:?}: {error}");
+        }
+    }
+    overrides.build().unwrap_or_else(|error| {
+        tracing::warn!("files.exclude: {error}");
+        Override::empty()
+    })
+}
+
+/// List the immediate children of `dir` in display order, without what
+/// `excludes` matches.
 ///
 /// When `respect_gitignore` is set, the listing is the union of the filtered and
 /// unfiltered walks: everything present in the latter but not the former is
@@ -34,15 +56,16 @@ pub(super) fn workspace_files(
 /// something a user browses, and it is enormous.
 pub(super) fn directory(
     dir: &Path,
+    excludes: &Override,
     show_hidden: bool,
     respect_gitignore: bool,
 ) -> Result<Vec<DirEntry>, String> {
     if !dir.is_dir() {
         return Err(format!("{} is not a directory", dir.display()));
     }
-    let all = immediate(dir, show_hidden, false);
+    let all = immediate(dir, excludes, show_hidden, false);
     let visible: std::collections::BTreeSet<PathBuf> = if respect_gitignore {
-        immediate(dir, show_hidden, true)
+        immediate(dir, excludes, show_hidden, true)
             .into_iter()
             .map(|(path, _, _)| path)
             .collect()
@@ -73,11 +96,17 @@ pub(super) fn directory(
 ///
 /// Depth is capped at one: a tree expands lazily, and walking deeper would read
 /// directories the user has not opened.
-fn immediate(dir: &Path, show_hidden: bool, git_ignore: bool) -> Vec<(PathBuf, bool, bool)> {
+fn immediate(
+    dir: &Path,
+    excludes: &Override,
+    show_hidden: bool,
+    git_ignore: bool,
+) -> Vec<(PathBuf, bool, bool)> {
     ignore::WalkBuilder::new(dir)
         .max_depth(Some(1))
         .standard_filters(git_ignore)
         .hidden(!show_hidden)
+        .overrides(excludes.clone())
         // Honor `.gitignore` outside a git repository too, matching the
         // workspace walk and what an editor user expects.
         .require_git(false)

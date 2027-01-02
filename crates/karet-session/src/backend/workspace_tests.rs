@@ -270,6 +270,36 @@ async fn reading_a_directory_answers_with_its_children() -> TestResult {
     Ok(())
 }
 
+/// The configured `files.exclude` reaches a listing, its globs relative to the
+/// workspace root even when a subdirectory is what is listed.
+#[tokio::test]
+async fn reading_a_directory_applies_files_exclude_from_the_root() -> TestResult {
+    let mut settings = crate::config::Settings::default();
+    settings.files.exclude = vec!["src/gen.rs".to_owned()];
+    let (dir, backend, mut events) =
+        workspace_with(&[("src/gen.rs", b"x"), ("src/lib.rs", b"x")], settings)
+            .ok_or("a scratch workspace")?;
+
+    let event = answer(
+        &backend,
+        &mut events,
+        WorkspaceCommand::ReadDirectory {
+            path: dir.path().join("src"),
+            show_hidden: true,
+            respect_gitignore: true,
+        },
+    )
+    .await;
+
+    let Some(Event::DirectoryListed { result, .. }) = event else {
+        return Err(format!("expected DirectoryListed, got {event:?}").into());
+    };
+    let entries = result?;
+    let labels: Vec<&str> = entries.iter().map(|entry| entry.label()).collect();
+    assert_eq!(labels, ["lib.rs"]);
+    Ok(())
+}
+
 /// The mutation rides back on the answer so a client can refresh the right
 /// directories without keeping its own request-to-path map.
 #[tokio::test]

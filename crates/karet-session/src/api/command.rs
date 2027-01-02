@@ -1160,7 +1160,8 @@ pub enum WorkspaceCommand {
         limit: usize,
     },
     /// List one directory's immediate children, answered by
-    /// [`Event::DirectoryListed`].
+    /// [`Event::DirectoryListed`]. Entries the configured `files.exclude` globs
+    /// match are left out.
     ReadDirectory {
         /// The directory to list.
         path: PathBuf,
