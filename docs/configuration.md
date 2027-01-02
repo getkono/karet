@@ -379,8 +379,9 @@ the moment you turn the setting on and is retired the moment you turn it off, ra
 than sitting there as a list that could only ever be empty.
 
 The scan walks the same corpus workspace search does, across every workspace root:
-gitignore-aware, honouring your `search.exclude` globs, skipping binary and oversize
-files, with `.git`, `target`, and `node_modules` pruned. It applies the same scope
+gitignore-aware, dotfiles included, honouring your `search.exclude` globs, skipping
+binary and oversize files, with version-control metadata (`.git`, `.hg`, `.jj`,
+`.svn`), `target`, and `node_modules` pruned. It applies the same scope
 settings as the editor, so with the defaults it checks prose documents and source
 comments and nothing else, and it resolves each file's dictionary through
 `.editorconfig` exactly as an open document does. Files you have open are answered

@@ -717,12 +717,64 @@ fn walk_files_honors_gitignore_and_prunes_ignored_dirs() -> TestResult {
     write(dir.path(), "sub/b.rs", b"beta\n")?;
     write(dir.path(), ".gitignore", b"ignored.txt\n")?;
     write(dir.path(), "ignored.txt", b"gamma\n")?;
-    write(dir.path(), ".hidden", b"delta\n")?;
     // Pruned by IGNORED_DIRS even though no ignore file names them.
     write(dir.path(), "target/debug/out", b"x\n")?;
     write(dir.path(), "node_modules/pkg/index.js", b"x\n")?;
 
-    assert_eq!(listed(dir.path()), ["a.txt", "sub/b.rs"]);
+    assert_eq!(listed(dir.path()), [".gitignore", "a.txt", "sub/b.rs"]);
+    Ok(())
+}
+
+/// A workspace of dotfiles, with the three kinds the walk must still skip: VCS
+/// metadata, a gitignored dotfile, and a gitignored dot directory.
+fn dotfile_workspace() -> Result<tempfile::TempDir, Box<dyn std::error::Error>> {
+    let dir = temp_dir()?;
+    write(dir.path(), ".gitignore", b".env\n.cache/\n")?;
+    write(dir.path(), ".gitattributes", b"needle\n")?;
+    write(dir.path(), ".github/workflows/ci.yml", b"needle\n")?;
+    write(dir.path(), "sub/.editorconfig", b"needle\n")?;
+    write(dir.path(), ".env", b"needle\n")?;
+    write(dir.path(), ".cache/x", b"needle\n")?;
+    for vcs in [".git", ".hg", ".jj", ".svn"] {
+        write(dir.path(), &format!("{vcs}/meta"), b"needle\n")?;
+        write(dir.path(), &format!("sub/{vcs}/meta"), b"needle\n")?;
+    }
+    // A linked worktree's or submodule's `.git` is a file, not a directory.
+    write(dir.path(), "module/.git", b"gitdir: needle\n")?;
+    Ok(dir)
+}
+
+#[test]
+fn walks_visit_dotfiles_but_not_vcs_metadata_or_gitignored_ones() -> TestResult {
+    let dir = dotfile_workspace()?;
+    let expected = [
+        ".gitattributes",
+        ".github/workflows/ci.yml",
+        ".gitignore",
+        "sub/.editorconfig",
+    ];
+    assert_eq!(listed(dir.path()), expected);
+    assert_eq!(walked_names(dir.path()), expected);
+    Ok(())
+}
+
+/// Replace All reaches what a search shows, so it rewrites dotfiles too, and
+/// must leave the repository's own metadata alone.
+#[test]
+fn a_workspace_replace_rewrites_dotfiles_and_spares_vcs_metadata() -> TestResult {
+    let dir = dotfile_workspace()?;
+    let query = SearchQuery {
+        pattern: "needle".into(),
+        ..Default::default()
+    };
+    let summary = replace_in_workspace(dir.path(), &query, "thread")?;
+
+    assert_eq!(summary.files_changed, 3, "{summary:?}");
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name));
+    assert_eq!(read(".gitattributes")?, "thread\n");
+    for spared in [".git/meta", ".svn/meta", ".env"] {
+        assert_eq!(read(spared)?, "needle\n", "{spared}");
+    }
     Ok(())
 }
 

@@ -296,13 +296,14 @@ impl FileIndex {
     }
 }
 
-/// Whether a workspace walk could list `relative`: hidden entries and the
+/// Whether a workspace walk could list `relative`: VCS metadata and the
 /// pruned heavyweight dirs never appear, so changes there cost nothing.
 fn walked(relative: &Path) -> bool {
     relative.components().all(|component| {
-        component.as_os_str().to_str().is_none_or(|name| {
-            !name.starts_with('.') && !karet_search::IGNORED_DIRS.contains(&name)
-        })
+        component
+            .as_os_str()
+            .to_str()
+            .is_none_or(|name| !karet_search::IGNORED_DIRS.contains(&name))
     })
 }
 
@@ -313,8 +314,6 @@ mod tests {
     /// A temporary workspace holding `files` (relative paths, created with
     /// their parent directories).
     fn workspace(files: &[&str]) -> tempfile::TempDir {
-        // A visible name: `tempdir()`'s default `.tmp` prefix would make the
-        // workspace root itself a hidden directory.
         let dir = tempfile::Builder::new()
             .prefix("karet-index")
             .tempdir()
@@ -409,17 +408,29 @@ mod tests {
     }
 
     #[test]
-    fn hidden_pruned_and_outside_paths_walk_nothing() {
-        let (dir, mut index, _rx) = loaded(&["a.rs", ".git/index", "target/x", ".env"]);
+    fn pruned_and_outside_paths_walk_nothing() {
+        let (dir, mut index, _rx) = loaded(&["a.rs", ".git/index", "target/x"]);
         assert_eq!(displays(&index), ["a.rs"]);
         let changed = index.on_fs_changed(&[
             dir.path().join(".git/index"),
             dir.path().join("target/x"),
-            dir.path().join(".env"),
             std::env::temp_dir(),
         ]);
         assert!(!changed);
         assert!(index.scanning.is_none());
+    }
+
+    #[test]
+    fn dotfiles_are_listed_and_a_new_one_walks_again() {
+        let (dir, mut index, mut rx) = loaded(&[".gitattributes", ".github/ci.yml", "a.rs"]);
+        assert_eq!(
+            displays(&index),
+            [".gitattributes", ".github/ci.yml", "a.rs"]
+        );
+        let _ = std::fs::write(dir.path().join(".github/new.yml"), "x");
+        index.on_fs_changed(&[dir.path().join(".github/new.yml")]);
+        assert!(land(&mut index, &mut rx));
+        assert!(displays(&index).contains(&".github/new.yml"));
     }
 
     #[test]
@@ -472,7 +483,7 @@ mod tests {
         let _ = std::fs::write(&log, "x");
         index.on_fs_changed(std::slice::from_ref(&log));
         assert!(land(&mut index, &mut rx));
-        assert_eq!(displays(&index), ["a.rs"]);
+        assert_eq!(displays(&index), [".gitignore", "a.rs"]);
         index.on_fs_changed(std::slice::from_ref(&log));
         assert!(
             index.scanning.is_none(),
@@ -481,7 +492,7 @@ mod tests {
         let _ = std::fs::write(dir.path().join(".gitignore"), "");
         index.on_fs_changed(&[dir.path().join(".gitignore")]);
         assert!(land(&mut index, &mut rx));
-        assert_eq!(displays(&index), ["a.rs", "build.log"]);
+        assert_eq!(displays(&index), [".gitignore", "a.rs", "build.log"]);
     }
 
     #[test]
@@ -525,10 +536,11 @@ mod tests {
     }
 
     #[test]
-    fn walked_skips_hidden_and_pruned_components() {
+    fn walked_skips_only_pruned_components() {
         assert!(walked(Path::new("src/main.rs")));
         assert!(!walked(Path::new("node_modules/x/index.js")));
-        assert!(!walked(Path::new("src/.cache/x")));
+        assert!(walked(Path::new(".github/workflows/ci.yml")));
+        assert!(!walked(Path::new("sub/.git/index")));
     }
 
     /// An index whose walks are the backend's, for a root on another machine.

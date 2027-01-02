@@ -8,8 +8,7 @@
 //!
 //! Events are debounced (coalescing the storms inotify/FSEvents produce and pairing
 //! renames) and delivered on a Tokio channel. Directories are watched
-//! **non-recursively**, one at a time, skipping hidden dotdirs, gitignored paths, and
-//! common build/VCS directories (`target`, `node_modules`, and most of `.git`) — so
+//! **non-recursively**, one at a time, skipping gitignored paths and common build/VCS directories (`target`, `node_modules`, and most of `.git`) — so
 //! opening a huge tree (a user's home directory, say) never has to walk it eagerly. A
 //! curated allowlist of git-metadata files (`index`, `HEAD`, `refs/**`, …) under the
 //! caller-supplied git directories *is* surfaced, so source-control status can stay
@@ -111,7 +110,7 @@ impl Watcher {
     /// Start watching `roots`, returning the watcher and the receiving half of its
     /// [`FsEvent`] stream.
     ///
-    /// Enumeration of the directories under `roots` (skipping hidden, gitignored, and
+    /// Enumeration of the directories under `roots` (skipping gitignored and
     /// [`IGNORED_DIRS`] entries) and registration of their non-recursive watches
     /// happens on a background thread, so this call returns as soon as the platform
     /// watch backend itself starts — it does not block on the size of `roots`.
@@ -515,15 +514,17 @@ fn remove_watched_under(watched: &mut BTreeSet<PathBuf>, removed: &Path) -> Vec<
     paths
 }
 
-/// Enumerate the directories under `root` worth watching: hidden dotdirs, gitignored
-/// paths (via `.gitignore`/`.ignore`, even outside a repository), and [`IGNORED_DIRS`]
-/// are pruned — including from descent, so their subtrees are never walked. Symlinks
+/// Enumerate the directories under `root` worth watching: gitignored paths
+/// (via `.gitignore`/`.ignore`, even outside a repository), and [`IGNORED_DIRS`]
+/// are pruned — including from descent, so their subtrees are never walked. Dot
+/// directories are watched, because a workspace walk lists what they hold. Symlinks
 /// are not followed, so a symlink cycle cannot stall the walk. `root` itself is
 /// included when it is a directory.
 fn enumerate_dirs(root: &Path) -> Vec<PathBuf> {
     let mut builder = WalkBuilder::new(root);
     builder
         .standard_filters(true)
+        .hidden(false)
         .require_git(false)
         .follow_links(false);
     builder.filter_entry(|entry: &DirEntry| {
