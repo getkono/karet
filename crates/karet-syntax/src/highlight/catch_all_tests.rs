@@ -250,6 +250,36 @@ fn module_names_are_namespaces() -> TestResult {
     let expected = [("Shop", T::Namespace), ("Cart", T::Type)];
     assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
 
+    let csharp = "namespace One.Two.Three.Four.Five { class Cart { int size = other.Count; } }\n";
+    let expected = [
+        ("One", T::Namespace),
+        ("Two", T::Namespace),
+        ("Three", T::Namespace),
+        ("Four", T::Namespace),
+        ("Five", T::Namespace),
+        ("Cart", T::Type),
+        // A dotted name elsewhere is not a namespace.
+        ("other", T::Variable),
+        ("Count", T::Variable),
+    ];
+    assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
+
+    // The file-scoped form names the rest of the file's namespace.
+    let csharp = "namespace Shop;\nclass Cart {}\n";
+    let expected = [("Shop", T::Namespace), ("Cart", T::Type)];
+    assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
+
+    let csharp = "namespace One.Two.Three.Four.Five;\nclass Cart {}\n";
+    let expected = [
+        ("One", T::Namespace),
+        ("Two", T::Namespace),
+        ("Three", T::Namespace),
+        ("Four", T::Namespace),
+        ("Five", T::Namespace),
+        ("Cart", T::Type),
+    ];
+    assert_eq!(mismatches("Cart.cs", csharp, &expected)?, []);
+
     let php = "<?php\nnamespace Shop;\nuse Lib\\Item;\nnamespace\\run();\n";
     let expected = [
         ("Shop", T::Namespace),
