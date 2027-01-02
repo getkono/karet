@@ -8,7 +8,8 @@
 //!
 //! Events are debounced (coalescing the storms inotify/FSEvents produce and pairing
 //! renames) and delivered on a Tokio channel. Directories are watched
-//! **non-recursively**, one at a time, skipping gitignored paths and common build/VCS directories (`target`, `node_modules`, and most of `.git`) — so
+//! **non-recursively**, one at a time, skipping gitignored paths and
+//! common build/VCS directories (`target`, `node_modules`, and most of `.git`) — so
 //! opening a huge tree (a user's home directory, say) never has to walk it eagerly. A
 //! curated allowlist of git-metadata files (`index`, `HEAD`, `refs/**`, …) under the
 //! caller-supplied git directories *is* surfaced, so source-control status can stay
@@ -515,7 +516,7 @@ fn remove_watched_under(watched: &mut BTreeSet<PathBuf>, removed: &Path) -> Vec<
 }
 
 /// Enumerate the directories under `root` worth watching: gitignored paths
-/// (via `.gitignore`/`.ignore`, even outside a repository), and [`IGNORED_DIRS`]
+/// (via `.gitignore`/`.ignore`, even outside a repository) and [`IGNORED_DIRS`]
 /// are pruned — including from descent, so their subtrees are never walked. Dot
 /// directories are watched, because a workspace walk lists what they hold. Symlinks
 /// are not followed, so a symlink cycle cannot stall the walk. `root` itself is

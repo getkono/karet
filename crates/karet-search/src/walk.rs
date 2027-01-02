@@ -37,8 +37,8 @@ pub(crate) const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 ///
 /// The walk honors `.gitignore` and the query's `includes`/`excludes` globs
 /// (ripgrep `-g` semantics), and skips binary and oversize files. Dotfiles are
-/// searched like any other file; only the [`IGNORED_DIRS`] are always pruned. Results stream through `sink` as each matching file is
-/// found.
+/// searched like any other file; only the [`IGNORED_DIRS`] are always pruned.
+/// Results stream through `sink` as each matching file is found.
 ///
 /// The current walk is single-threaded; a parallel
 /// [`ignore::WalkBuilder::build_parallel`]-based path is a deferred
@@ -199,7 +199,8 @@ fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Walk `root` gitignore-aware and hand every readable text file to `sink`.
 ///
 /// The walk applies exactly the filters [`search_workspace`] does — `.gitignore`
-/// (dotfiles are visited), the pruned [`IGNORED_DIRS`], ripgrep `-g` semantics for `includes`/`excludes`, and the binary/oversize/non-UTF-8 skips — so a consumer
+/// (dotfiles are visited), the pruned [`IGNORED_DIRS`], ripgrep `-g` semantics
+/// for `includes`/`excludes`, and the binary/oversize/non-UTF-8 skips — so a consumer
 /// that needs the *files* rather than pattern matches (a workspace linter, a
 /// spell-check pass, an indexer) sees the same corpus a search would.
 ///
