@@ -25,6 +25,9 @@ declare module "late" { }
 type Item<E> = E extends (infer U)[] ? U : never;
 function check(raw: unknown): asserts raw { }
 class Cell { accessor held = 0; }
+const { data, Gauge, RATE } = query;
+send({ error, Dial, SPAN });
+outer: for (;;) { break outer; }
 "#;
 
 pub(super) const TSX: &str = r#"/* note */
@@ -108,6 +111,15 @@ fn a_typescript_file_is_highlighted_by_role() -> Result<(), Box<dyn std::error::
         ("<T>", T::Punctuation),
         ("area(", T::Method),
         ("load()", T::Method),
+        // Object shorthand, in a pattern and in a literal, reads as the bare name does.
+        ("data,", T::Variable),
+        ("Gauge", T::Type),
+        ("RATE", T::Constant),
+        ("error,", T::Variable),
+        ("Dial", T::Type),
+        ("SPAN", T::Constant),
+        ("outer:", T::Label),
+        ("outer;", T::Label),
     ];
     assert_eq!(mismatches("main.ts", TS, &expected)?, []);
     Ok(())

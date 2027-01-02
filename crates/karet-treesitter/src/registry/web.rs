@@ -49,7 +49,8 @@ pub(super) const JS_GRAPHQL_MARKER_INJECTION: &str = r#"
  (#set! injection.include-children))
 "#;
 
-/// What TypeScript adds to JavaScript that neither upstream highlights query captures.
+/// What neither upstream highlights query captures: some of what TypeScript adds to
+/// JavaScript, and statement labels.
 #[cfg(feature = "lang-typescript")]
 const TS_HIGHLIGHTS_EXTRA: &str = r#"
 ["accessor" "assert" "asserts" "global" "infer" "is" "module" "require"] @keyword
@@ -57,10 +58,21 @@ const TS_HIGHLIGHTS_EXTRA: &str = r#"
 (function_signature name: (identifier) @function)
 (method_signature name: (property_identifier) @function.method)
 (abstract_method_signature name: (property_identifier) @function.method)
+(statement_identifier) @label
+"#;
+
+/// Names in object shorthand, which take the token the bare name has. Upstream captures
+/// only the all-capitals ones. This goes last, because naming `@variable` above the JSX
+/// query would make it win over `@tag`.
+#[cfg(feature = "lang-typescript")]
+const SHORTHAND_HIGHLIGHTS: &str = r#"
+[(shorthand_property_identifier) (shorthand_property_identifier_pattern)] @variable
+([(shorthand_property_identifier) (shorthand_property_identifier_pattern)] @constructor
+ (#match? @constructor "^[A-Z]"))
 "#;
 
 /// The TypeScript highlights query: karet's tie order, upstream's, karet's additions,
-/// then JavaScript's.
+/// JavaScript's, then object shorthand.
 ///
 /// tree-sitter-typescript extends the JavaScript grammar, and its query holds only what
 /// TypeScript adds: run alone it leaves comments, strings, numbers, function names and
@@ -73,6 +85,7 @@ pub(super) static TS_HIGHLIGHTS: LazyLock<String> = LazyLock::new(|| {
         tree_sitter_typescript::HIGHLIGHTS_QUERY,
         TS_HIGHLIGHTS_EXTRA,
         tree_sitter_javascript::HIGHLIGHT_QUERY,
+        SHORTHAND_HIGHLIGHTS,
     ]
     .concat()
 });
@@ -87,6 +100,7 @@ pub(super) static TSX_HIGHLIGHTS: LazyLock<String> = LazyLock::new(|| {
         TS_HIGHLIGHTS_EXTRA,
         tree_sitter_javascript::JSX_HIGHLIGHT_QUERY,
         tree_sitter_javascript::HIGHLIGHT_QUERY,
+        SHORTHAND_HIGHLIGHTS,
     ]
     .concat()
 });
