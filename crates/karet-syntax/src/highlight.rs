@@ -806,6 +806,10 @@ mod tests {
 #pragma once
 #include <vector>
 #include "harness.hpp"
+#if defined(FAST)
+#elifdef SLOW
+#elifndef NEITHER
+#endif
 using namespace std;
 
 struct Settings : Base {
@@ -824,8 +828,10 @@ inline Bytes write(const Image *image) {
   std::this_thread::sleep_for(waits);
   mine::string other = mine::to_string(deep::er::call());
   plain(std::cout);
+  std::chrono::duration<int> span = raw ? 1 : one::two::three::deepest();
 }
 void Outer::Inner::defined() {}
+void Outer::Inner::Core::innermost() {}
 "#;
 
     /// C++'s own query holds only what it adds to C's, so this fails for most of
@@ -868,6 +874,13 @@ void Outer::Inner::defined() {}
             ("/ 2", T::Operator),
             ("call()", T::Function),
             ("defined()", T::Function),
+            ("deepest()", T::Function),
+            ("innermost()", T::Function),
+            ("defined(FAST", T::Keyword),
+            ("#elifdef", T::Keyword),
+            ("#elifndef", T::Keyword),
+            ("? 1", T::Operator),
+            (": one", T::Operator),
             ("std;", T::Namespace),
             // Standard-library names, at each depth a name is qualified to.
             ("std::string", T::Namespace),
@@ -878,6 +891,7 @@ void Outer::Inner::defined() {}
             ("seconds>", T::TypeBuiltin),
             ("round<", T::FunctionBuiltin),
             ("vector<int>", T::TypeBuiltin),
+            ("duration<int>", T::TypeBuiltin),
             ("iterator", T::TypeBuiltin),
             ("make_unique", T::FunctionBuiltin),
             ("sleep_for", T::FunctionBuiltin),
